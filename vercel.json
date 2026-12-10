@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "regions": ["sin1"],
+  "buildCommand": "npm run build && node scripts/vercel-build.mjs",
+  "outputDirectory": "dist",
+  "functions": { "api/index.js": { "includeFiles": "server/schema.sql" } },
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "/api/index?__path=:path*" },
+    { "source": "/((?!api/|assets/|og/|icon.svg|manifest.webmanifest).*)", "destination": "/api/page?__path=$1" }
+  ],
+  "headers": [{ "source": "/assets/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] }]
+}

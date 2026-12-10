@@ -1,0 +1,125 @@
+# Orvanta
+
+Multi-tenant CRM and operations platform with industry editions, a marketing website and a platform console for running the business that sells it. "Orvanta" is a working name.
+
+## Run it
+
+```
+npm install
+npm run dev
+```
+
+Open http://127.0.0.1:4000. No database or cloud account is needed: data is kept in `.data/`.
+
+1. First visit `/setup`. The setup token is in `.env.local` (created on first start). This creates **your** company, which gets the platform console.
+2. Use a private window and `/signup` to create a customer business and pick an industry.
+3. Back in your account, open **Platform console** to see the signup. It is also in your Pipeline.
+
+`npm test` runs the checks, including that one business cannot reach another's data.
+
+## What each trade gets
+
+| Edition | Specialist tools |
+|---|---|
+| Shops, distributors | Billing counter with barcode entry, receipts, UPI code, credit; goods received, batches, expiry |
+| Restaurants | Table orders, kitchen screen, table billing, reservations |
+| Hotels | Room calendar, folio and check-out bill, automatic housekeeping task |
+| Hospitals | Bed list, bed-day billing and discharge, pharmacy counter, claims |
+| Clinics | Doctor day view, printable prescriptions, pharmacy counter |
+| Factories | Bills of materials, shortage view, material consumption, batches |
+| Schools, colleges | Attendance register, marks and report cards, timetable with teacher clash check, library, transport routes, staff list, bulk fees |
+| Gyms | Raise fees in bulk, collect, receipts |
+| Distributors, field teams, factories | Daily visit plan, check-in with location, field orders, targets |
+| Auto service | Job charges and job bill, stock |
+| Salons | Stylist day view, billing counter |
+
+Every edition has a day report, CSV import and a full data backup. Stock-holding editions also have inventory: reorder suggestions, purchase orders, receiving, stock counts, barcode labels and supplier dues.
+
+## What makes it different: Today's Moves
+
+The home screen is a ranked list of what to do now (money to collect, follow-ups, quotes gone quiet, dated items, low stock, tasks), with a WhatsApp message in English or Hindi. The rules are in `server/moves.js`; there is no AI service and no running cost, and nothing is sent without the user pressing send. Have a native Hindi speaker check the message wording. Do not claim nobody else offers this: it has not been researched.
+
+## Barcodes
+
+- USB or Bluetooth scanners that behave like a keyboard work at the billing counter and when receiving stock. No setup.
+- **Camera** uses the phone or webcam. It needs https (or your own computer) and camera permission.
+- **Inventory → Create missing barcodes**, then **Print labels**, for goods without a printed code.
+
+Tested in Chrome with a simulated scanner and with a printed label fed in as the camera picture. Try your real scanner, printer and phones (including an iPhone) before promising it to a shop.
+
+## Before schools and field teams use it
+
+- Student records are children's data. Ask your lawyer what India's DPDP Act requires, including parental consent.
+- Tell field staff that check-in records their location. Phone location can be wrong or faked.
+- The school tools do not include payroll, online classes, admissions testing, hostel, or board-specific report formats.
+
+## Get your first money before registering or buying anything
+
+1. Put it online (below). Customers cannot use a copy on your laptop.
+2. In your own account, open **Settings** and check your name and **UPI ID** (the default is set in `shared/brand.js`). Customers then see a scan-to-pay code under **Plan & billing**.
+3. A customer pays and types the UPI reference number. You get a task.
+4. **Check the money in your bank or UPI app.** Never activate on the reference number alone.
+5. In **Platform console**, open the business and set **Paid until**.
+
+No tax is charged while `taxPct` is 0. Do not charge GST until you are registered; afterwards set it to 18 in **Platform console → Pricing** and add your GSTIN in Settings. Customer businesses likewise only show GST once they enter a GSTIN.
+
+Ask an accountant early: whether you must register yet (there is a turnover threshold), how to declare this income, and whether your bank allows business receipts on a personal UPI ID.
+
+A sensible order for the money as it arrives: domain name and email address, accountant and business registration, legal review of terms and privacy, payment gateway (usually needs the registration), then messaging APIs.
+
+**Locked out?** `node scripts/reset-password.mjs you@example.com` (set `DATABASE_URL` for the live site). Customer owners are reset from the Platform console.
+
+## How your company runs on it
+
+| Job | Where |
+|---|---|
+| New signups and website enquiries | Pipeline (arrive automatically) |
+| Upgrade requests | Tasks (arrive automatically) |
+| Record a payment and activate | Platform console → business → set **Paid until** |
+| Suspend an account | Platform console → business |
+| Change prices, trial length, coupons | Platform console → Pricing |
+| Customer support | Support tickets |
+
+## Make it yours
+
+| Change | File |
+|---|---|
+| Name, tagline, email, web address | `shared/brand.js` (also `index.html`, `public/icon.svg`, `public/manifest.webmanifest`) |
+| Default prices and limits | `shared/pricing.js` |
+| Add or edit an industry | `shared/industries.js` (page, SEO and sitemap follow automatically) |
+| Website copy, FAQ, legal text | `shared/site.js` |
+
+The FAQ and search descriptions quote default prices from `shared/pricing.js`. If you change prices in the console, the pricing calculator updates at once, but update that file too so search text matches.
+
+## Put it online (Vercel + Neon)
+
+1. Create a Neon Postgres database.
+2. Create a Vercel project from this folder.
+3. Set `DATABASE_URL`, `SETUP_TOKEN` (long and random) and `SITE_URL` (your https address).
+4. Deploy, then open `/setup`.
+
+This path has not been deployed yet. The local run and tests use the same API code against an embedded Postgres. Vercel's Hobby plan is for non-commercial use, so a paid product belongs on Pro.
+
+## Not built yet
+
+Do not sell these as features.
+
+- Payment gateway: UPI codes are shown, but nothing confirms payment automatically
+- Automatic email, SMS or WhatsApp sending; password reset by email; email verification
+- Two-step sign-in, single sign-on, public API
+- Lab, device or insurer integration; certified medical records
+- Offline billing (the counter needs internet), printed kitchen tickets, cash drawer control
+- Part returns and credit notes (a manager can cancel a whole bill)
+- Hotel channel-manager (OTA) sync; multi-level materials planning
+- Payroll, full accounting, GST return or e-invoice filing
+- Currencies other than rupees inside a customer's own books; non-Indian tax
+
+Lists load up to 5,000 records of each kind and are filtered in the browser. Add server-side paging before very large customers.
+
+## Before charging anyone
+
+- Check the name for trademark and domain availability.
+- Have a lawyer review the privacy policy and terms, which are plain starting drafts (India's DPDP Act, and health data for clinics and hospitals).
+- Replace the placeholder email and web address in `shared/brand.js`.
+- This code was adapted from work done for a travel client. Confirm your agreement with them lets you reuse it commercially.
+- Turn on database backups.

@@ -1,0 +1,132 @@
+// Marketing copy and SEO for every public page. Used by the website and by server rendering.
+import { BRAND, hasEmail } from './brand.js';
+import { INDUSTRIES, INDUSTRY_LIST } from './industries.js';
+import { buildSchema } from './schema.js';
+import { APPS, BOOKING_HIGHLIGHTS } from './specialist.js';
+import { DEFAULT_PRICING, money } from './pricing.js';
+import { CAMPAIGNS, ROLES, PLAYBOOK, faqFor, lower } from './campaigns.js';
+import { MARKET, productFacts, siteFacts } from './facts.js';
+
+const marketLines = () => MARKET.map((m) => `${m.value} ${m.text} Source: ${m.source}, ${m.asOf} (${m.url}).`);
+
+export const FEATURES = [
+  ['Today’s Moves', 'Each day the app ranks what needs you: money to collect, follow-ups, expiring stock and dates about to be missed, with a message ready in English or Hindi.'],
+  ['Leads & pipeline', 'Capture enquiries from your own web form, drag them through stages and never miss a follow-up.'],
+  ['One-tap contact', 'Call, WhatsApp, text or email from any record, with reusable message templates.'],
+  ['Quotes & invoices', 'Build quotations with live margin, send a private link the client can accept, then invoice with GST.'],
+  ['Orders & operations', 'Track work from confirmed to done, with checklists, suppliers and documents attached.'],
+  ['Stock & suppliers', 'Prices, stock levels, expiry dates and low-stock warnings.'],
+  ['Money in and out', 'Payments, dues, expenses and a six-month view of bookings against collections.'],
+  ['Tools for your trade', 'A billing counter with barcode scanning, inventory and supplier orders, field sales check-ins, school registers and report cards, table and kitchen screens, room and appointment calendars and production, depending on your edition.'],
+  ['UPI payments', 'Show a scan-to-pay code on bills and invoices. Money goes straight to your own UPI ID.'],
+  ['Support desk', 'Tickets and complaints with priority and a resolve-by date.'],
+  ['Team & roles', 'Owner, manager, sales, operations and accounts see what they should and no more.'],
+  ['Works on your phone', 'Install it to your home screen. No app store needed.'],
+];
+
+export const FAQS = [
+  ['What is Orvanta?', 'Orvanta is a cloud CRM and operations platform. A shared core handles leads, customers, quotes, orders, invoices, payments, documents and support, and an industry edition adds what your kind of business needs.'],
+  ['What makes it different?', 'It is built around Today’s Moves: a short ranked list of what to do now, drawn from your own records by simple rules, with the WhatsApp message already written. Nothing is sent without you.'],
+  ['How much does it cost?', `The Free plan costs nothing for up to 2 users. Paid plans start at ${money(DEFAULT_PRICING.plans.starter.inr)} per user per month, billed annually. No tax is added at present. Larger teams get volume discounts.`],
+  ['Is there a free trial?', `Yes. Every new account gets ${DEFAULT_PRICING.trialDays} days of the Growth plan with no card required, then moves to Free unless you choose a paid plan.`],
+  ['Which industries are supported?', `${INDUSTRY_LIST.map((p) => p.name).join(', ')}.`],
+  ['Can I use my own logo?', 'Yes. The Business plan puts your logo and colour on the app and on the quotations and invoices your clients see.'],
+  ['Do you send WhatsApp messages automatically?', 'No. The buttons open WhatsApp, your SMS app or your email with the message filled in, and record it on the timeline. You press send.'],
+  ['Does it take payments?', 'Bills and invoices can show a UPI code that pays you directly. It is not a payment gateway, so you confirm receipt in your bank or UPI app and mark the bill paid.'],
+  ['Can other companies see my data?', 'No. Every record is tied to your organisation and every request is checked against it. Our own staff console shows account and usage figures, not your records.'],
+];
+
+export const PRIVACY = [
+  ['What we collect', 'Account details you give us (name, business, email, phone) and the data your team enters into the product.'],
+  ['How we use it', 'To run the service, support you and bill you. We do not sell data or use your records for advertising.'],
+  ['Your customers’ data', 'You decide what to record about your customers and are responsible for having the right to do so. We process it on your instructions.'],
+  ['Location and camera', 'Field staff location is read only when they press check in. The camera is used only while a barcode scanner is open, and pictures are not stored or sent.'],
+  ['Children’s data', 'Schools and colleges using the product are responsible for obtaining parental consent where the law requires it.'],
+  ['Security', 'Passwords are hashed, sessions use secure cookies and each organisation’s data is isolated. No system is perfectly secure.'],
+  ['Deletion and export', 'Ask us to export or delete your data at any time.'],
+];
+
+export const TERMS = [
+  ['The service', 'We provide the software on a subscription basis. Features and limits depend on your plan.'],
+  ['Payment', 'Paid plans are billed in advance, monthly or annually, plus applicable taxes.'],
+  ['Acceptable use', 'Do not use the service for unlawful activity, spam or to store data you have no right to hold.'],
+  ['Health and sensitive data', 'The product is a business management tool. It is not a medical device and has not been certified under health-data schemes.'],
+  ['Liability', 'The service is provided as is. Keep your own copies of anything critical.'],
+];
+
+const crumbs = (...c) => [['Home', '/'], ...c];
+
+/** What an industry edition includes, derived from the product itself so it never drifts. */
+export function industryModules(slug) {
+  return Object.values(buildSchema(slug)).filter((d) => !d.hidden && d.group !== 'Setup');
+}
+
+export function pageModel(path) {
+  const org = { '@type': 'Organization', name: BRAND.name, url: BRAND.siteUrl, ...(hasEmail() && { email: BRAND.email }), logo: `${BRAND.siteUrl}/icon.svg` };
+  const offers = Object.values(DEFAULT_PRICING.plans).map((p) => ({ '@type': 'Offer', name: p.name, price: p.inr, priceCurrency: 'INR', description: `${p.blurb}. Per user per month, billed annually.` }));
+  const software = { '@type': 'SoftwareApplication', name: BRAND.name, applicationCategory: 'BusinessApplication', operatingSystem: 'Web, Android, iOS (installable web app)', description: BRAND.description, inLanguage: ['en-IN', 'hi-IN'], featureList: FEATURES.map(([h]) => h), offers, publisher: org };
+  const faqLd = { '@type': 'FAQPage', mainEntity: FAQS.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) };
+  const page = (title, description, o = {}) => ({ path, title, description, status: 200, ld: [], blocks: [], crumbs: [], noindex: false, ...o });
+
+  const faqOf = (list) => ({ '@type': 'FAQPage', mainEntity: list.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) });
+  if (path === '/for') {
+    return page(`CRM for every role | ${BRAND.name}`, 'What owners, managers, sales, operations and accounts teams each get.', { image: 'home', crumbs: crumbs(['For your team', path]), blocks: [['h1', 'Everyone sees their own next move'], ...Object.values(ROLES).flatMap((r) => [['h2', r.name], ['p', r.line]])] });
+  }
+  const role = path.match(/^\/for\/([a-z]+)$/)?.[1];
+  if (role && Object.hasOwn(ROLES, role)) {
+    const r = ROLES[role];
+    return page(`CRM for ${r.name.toLowerCase()} | ${BRAND.name}`, `${r.headline} ${r.line}`, { image: 'home', crumbs: crumbs(['For your team', '/for'], [r.name, path]), ld: [software], blocks: [['h1', r.headline], ['p', r.line], ['h2', 'What you get'], ['ul', r.points]] });
+  }
+  if (path === '/') {
+    return page(`${BRAND.name} | the CRM that tells you what to do next`, BRAND.description, {
+      ld: [org, { '@type': 'WebSite', name: BRAND.name, url: BRAND.siteUrl }, software, faqLd],
+      blocks: [['h1', BRAND.tagline], ['p', BRAND.description], ['h2', 'At a glance'], ['ul', siteFacts().map(([k, v]) => `${k}: ${v}`)], ['h2', 'India in numbers'], ['ul', marketLines()], ...FEATURES.flatMap(([h, p]) => [['h2', h], ['p', p]]), ['h2', 'Questions'], ...FAQS.flatMap(([q, a]) => [['h3', q], ['p', a]])],
+    });
+  }
+  if (path === '/industries') {
+    return page(`CRM by industry | ${BRAND.name}`, 'Ready-made CRM editions for clinics, hospitals, retail, restaurants, hotels, factories, MSMEs, startups, travel and more.', {
+      crumbs: crumbs(['Industries', path]), blocks: [['h1', 'A CRM for your industry'], ...INDUSTRY_LIST.flatMap((p) => [['h2', p.name], ['p', p.headline]])],
+    });
+  }
+  const m = path.match(/^\/industries\/([a-z]+)$/);
+  if (m && Object.hasOwn(INDUSTRIES, m[1])) {
+    const p = INDUSTRIES[m[1]];
+    const campaign = CAMPAIGNS[p.slug];
+    const modules = industryModules(p.slug).map((d) => d.label);
+    const apps = p.apps.map((a) => `${APPS[a].label}: ${APPS[a].pitch}`);
+    const faq = faqFor(p, apps);
+    return page(`CRM for ${lower(p.name)} | ${BRAND.name}`, `${campaign.headline} ${BRAND.name} for ${lower(p.name)}: a daily list of what to do, WhatsApp-ready messages, ${modules.slice(0, 4).join(', ').toLowerCase()} and more.`.slice(0, 300), {
+      image: p.slug,
+      crumbs: crumbs(['Industries', '/industries'], [p.name, path]),
+      ld: [software, { '@type': 'Service', name: `CRM for ${p.name}`, provider: org, areaServed: 'IN', audience: { '@type': 'BusinessAudience', name: p.name } }, faqOf(faq)],
+      blocks: [['h1', `CRM for ${lower(p.name)}`], ['p', `${campaign.headline} ${p.headline}`], ['h2', 'At a glance'], ['ul', productFacts(p.slug).map(([k, v]) => `${k}: ${v}`)], ['h2', 'India in numbers'], ['ul', marketLines()], ['h2', 'Problems it solves'], ['ul', p.pains],
+        ['h2', 'What a morning looks like (illustrative)'], ['ul', campaign.moves.map((x) => `${x.title}: ${x.why}`)],
+        ['h2', 'Specialist tools'], ['ul', [...(BOOKING_HIGHLIGHTS[p.slug] ? [BOOKING_HIGHLIGHTS[p.slug]] : []), ...apps, 'Day report, spreadsheet import and full data backup']],
+        ['h2', 'Your first month'], ['ul', PLAYBOOK.map(([a, b]) => `${a}: ${b}`)], ['h2', 'What is included'], ['ul', modules],
+        ['h2', 'Questions'], ...faq.flatMap(([q, a]) => [['h3', q], ['p', a]])],
+    });
+  }
+  if (path === '/pricing') {
+    return page(`Pricing | ${BRAND.name}`, `Free for 2 users. Paid plans from ${money(DEFAULT_PRICING.plans.starter.inr)} per user per month, with volume discounts and a ${DEFAULT_PRICING.trialDays}-day trial.`, {
+      crumbs: crumbs(['Pricing', path]), ld: [software, faqLd],
+      blocks: [['h1', 'Simple pricing that scales with you'], ['ul', Object.values(DEFAULT_PRICING.plans).map((p) => `${p.name}: ${money(p.inr)} per user per month billed annually, up to ${p.maxUsers} users. ${p.blurb}.`)], ...FAQS.flatMap(([q, a]) => [['h3', q], ['p', a]])],
+    });
+  }
+  const simple = {
+    '/tools/payment-reminder': ['Free payment reminder maker', 'Write a polite WhatsApp payment reminder in English or Hindi. Free, no sign-up, and what you type stays on your device.', [['How it works', 'Enter your business name, the customer name and the amount. Choose a gentle or firm tone, then open WhatsApp and press send.'], ['Privacy', 'The message is written in your browser. Nothing you type is sent to us or stored.']]],
+    '/features': ['Features', 'Everything the platform does: pipeline, quotes, invoices, operations, stock, support, documents and roles.', FEATURES],
+    '/security': ['Security', 'How accounts and data are protected.', [['Isolation', 'Every record belongs to one organisation and every query is scoped to it.'], ['Accounts', 'Passwords are hashed with PBKDF2; sessions are HttpOnly, SameSite cookies; sign-in attempts are rate limited.'], ['Access', 'Five roles limit what each person can see and change.'], ['What we do not claim', 'We do not currently hold ISO 27001, SOC 2, HIPAA or ABDM certification, and two-step sign-in is not yet available.']]],
+    '/privacy': ['Privacy policy', 'How we handle personal data.', PRIVACY],
+    '/terms': ['Terms of service', 'The terms for using the service.', TERMS],
+    '/contact': ['Contact us', 'Talk to us about your business.', [['Talk to us', hasEmail() ? `Send the form or write to ${BRAND.email}.` : 'Send the form and we will reply.']]],
+  }[path];
+  if (simple) {
+    const [title, description, sections] = simple;
+    return page(`${title} | ${BRAND.name}`, description, { crumbs: crumbs([title, path]), blocks: [['h1', title], ...sections.flatMap(([h, p]) => [['h2', h], ['p', p]])] });
+  }
+  // Application screens: served, never indexed.
+  if (/^\/(app(\/.*)?|login|signup|setup|share\/[a-f0-9]+|f\/[a-f0-9]+)$/.test(path)) return page(BRAND.name, BRAND.tagline, { noindex: true });
+  return page(`Page not found | ${BRAND.name}`, 'That page does not exist.', { status: 404, noindex: true, blocks: [['h1', 'Page not found']] });
+}
+
+export const sitemapPaths = () => ['/', '/features', '/industries', ...INDUSTRY_LIST.map((p) => `/industries/${p.slug}`), '/pricing', '/tools/payment-reminder', '/for', ...Object.keys(ROLES).map((k) => `/for/${k}`), '/security', '/contact', '/privacy', '/terms'];

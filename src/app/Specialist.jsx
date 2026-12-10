@@ -1,0 +1,631 @@
+// Specialist screens: counter, tables & kitchen, schedule, stock, production, fees, day report, import.
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Link, useParams } from 'react-router-dom';
+import { INDUSTRIES } from '../../shared/industries.js';
+import { api, useAdmin, useLoad, inr, day, today, label, recordTitle, download, RESOURCES } from './lib';
+import { I, Sheet, State, Badge } from './ui';
+import UpiQr from '../UpiQr';
+import { BRAND } from '../../shared/brand.js';
+import { CameraScanner, useHardwareScanner, findByCode } from './Barcode';
+import { Inventory, Field, Attendance, Exams } from './Operations';
+
+const MODES = ['cash', 'upi', 'card', 'bank-transfer', 'credit'];
+export const useItems = (type) => {
+  const { data, loading, error, reload } = useLoad(RESOURCES[type] ? `r/${type}` : null);
+  return { items: data?.items || [], loading: loading && !data, error, reload };
+};
+const post = (path, body) => api(path, { method: 'POST', body });
+
+/** Runs an action once, showing errors, and refusing double clicks. */
+export function useAction() {
+  const { toast } = useAdmin();
+  const [busy, setBusy] = useState(false);
+  const run = async (fn, done) => {
+    if (busy) return;
+    setBusy(true);
+    try { await fn(); if (done) toast(done); } catch (e) { toast(e.message, true); } finally { setBusy(false); }
+  };
+  return [busy, run];
+}
+
+/* ---------- printing ---------- */
+
+export function Printable({ title, onClose, narrow, children }) {
+  return createPortal(
+    <div className="print-layer">
+      <div className="print-actions"><button className="b primary" onClick={() => window.print()}>Print</button><button className="b" onClick={onClose}>Done</button></div>
+      <article className={`print-sheet${narrow ? ' narrow' : ''}`} aria-label={title}>{children}</article>
+    </div>,
+    document.body,
+  );
+}
+
+const Letterhead = () => {
+  const { org } = useAdmin();
+  const c = org.company;
+  return (
+    <header>
+      <h2>{c.legalName || org.name}</h2>
+      <p>{[c.address, c.phone, c.email, c.gstin && `GSTIN ${c.gstin}`].filter(Boolean).join(' · ')}</p>
+    </header>
+  );
+};
+
+export function Receipt({ sale, onClose }) {
+  const { org } = useAdmin();
+  return (
+    <Printable title="Receipt" narrow onClose={onClose}>
+      <Letterhead />
+      <p><b>{org.company.gstin ? 'Tax invoice' : 'Bill / receipt'}</b> {sale.number}<br />{day(sale.date)} · {sale.customerName}</p>
+      <table>
+        <thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead>
+        <tbody>{sale.lines.map((l, i) => <tr key={i}><td>{l.desc}</td><td>{l.qty}</td><td>{inr(l.price)}</td><td>{inr(l.qty * l.price)}</td></tr>)}</tbody>
+      </table>
+      {sale.discount > 0 && <p className="r">Discount −{inr(sale.discount)}</p>}
+      <p className="r total">Total {inr(sale.total)}</p>
+      {sale.taxAmount > 0 && <p className="r">Includes GST {inr(sale.taxAmount)} (CGST {inr(sale.taxAmount / 2)} + SGST {inr(sale.taxAmount / 2)})</p>}
+      <p>{sale.status === 'due' ? 'Payment due' : `Paid by ${sale.mode === 'upi' ? 'UPI' : label(sale.mode).toLowerCase()}`}</p>
+      {sale.status === 'due' && <UpiQr upiId={org.company.upiId} name={org.name} amount={sale.total} note={sale.number} />}
+      <p>Thank you.</p>
+      <p className="muted">Made with {BRAND.name}</p>
+    </Printable>
+  );
+}
+
+export function Prescription({ visit, onClose }) {
+  const patient = useLoad(`r/customers/${visit.customerId}`).data;
+  return (
+    <Printable title="Prescription" onClose={onClose}>
+      <Letterhead />
+      <p><b>{patient?.name}</b>{patient?.gender ? ` · ${label(patient.gender)}` : ''}{patient?.dob ? ` · born ${day(patient.dob)}` : ''}<br />{day(visit.date)}{visit.doctor ? ` · ${visit.doctor}` : ''}</p>
+      {patient?.allergies && <p><b>Allergies:</b> {patient.allergies}</p>}
+      {[['Complaint', visit.complaint], ['Diagnosis', visit.diagnosis], ['Prescription', visit.prescription]].filter(([, v]) => v).map(([k, v]) => <section key={k}><h3>{k}</h3><p className="pre">{v}</p></section>)}
+      {visit.followUp && <p>Follow-up on {day(visit.followUp)}</p>}
+      <p className="sign">Signature</p>
+    </Printable>
+  );
+}
+
+/** Choose how it was paid, with a scan-to-pay code for UPI. */
+export function PayPicker({ total, mode, setMode, credit = true }) {
+  const { org } = useAdmin();
+  return (
+    <>
+      <div className="seg pay">{MODES.filter((m) => credit || m !== 'credit').map((m) => <button type="button" key={m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>{m === 'upi' ? 'UPI' : label(m)}</button>)}</div>
+      {mode === 'upi' && (org.company.upiId
+        ? <><UpiQr upiId={org.company.upiId} name={org.name} amount={total} /><p className="muted">Confirm the money has arrived before saving.</p></>
+        : <p className="muted">Add your UPI ID in <Link to="/app/settings">Settings</Link> to show a scan-to-pay code.</p>)}
+    </>
+  );
+}
+
+/* ---------- shared cart ---------- */
+
+function ProductPicker({ products, onPick, placeholder = 'Scan a barcode or type a name…' }) {
+  const { toast } = useAdmin();
+  const [q, setQ] = useState('');
+  const [camera, setCamera] = useState(false);
+  const scanned = (code) => {
+    const hit = findByCode(products, code);
+    if (hit) { onPick(hit); toast(`Added ${hit.name}`); } else toast(`No item has barcode ${code}. Add it under Products.`, true);
+  };
+  useHardwareScanner(scanned);
+  const term = q.trim().toLowerCase();
+  const matches = (term ? products.filter((p) => [p.name, p.sku, p.barcode, p.category].some((v) => String(v || '').toLowerCase().includes(term))) : products).slice(0, 24);
+  const enter = (e) => {
+    e.preventDefault();
+    // A barcode scanner types the code and presses Enter.
+    const exact = findByCode(products, term);
+    if (!exact && /^\d{6,}$/.test(term)) { scanned(term); setQ(''); return; }
+    const pick = exact || (term && matches[0]);
+    if (pick) { onPick(pick); setQ(''); }
+  };
+  return (
+    <>
+      <form onSubmit={enter} className="scan-row"><input className="big-input" type="search" autoFocus aria-label="Find item" placeholder={placeholder} value={q} onChange={(e) => setQ(e.target.value)} /><button type="button" className="b" onClick={() => setCamera(true)}>Camera</button></form>
+      {camera && <CameraScanner onCode={scanned} onClose={() => setCamera(false)} />}
+      <div className="product-grid">
+        {matches.map((p) => (
+          <button type="button" key={p.id} onClick={() => { onPick(p); setQ(''); }}>
+            <b>{p.name}</b><span>{inr(p.price || 0)}</span>{p.stock !== undefined && p.stock !== '' && <small>{p.stock} left</small>}
+          </button>
+        ))}
+        {!matches.length && <p className="muted">No matching item. <Link to="/app/r/products/new">Add one</Link></p>}
+      </div>
+    </>
+  );
+}
+
+function useCart() {
+  const [lines, setLines] = useState([]);
+  const add = (p) => setLines((l) => {
+    const at = l.findIndex((x) => x.productId === p.id);
+    return at >= 0 ? l.map((x, i) => (i === at ? { ...x, qty: Number(x.qty) + 1 } : x)) : [...l, { productId: p.id, desc: p.name, qty: 1, price: p.price || 0 }];
+  });
+  const set = (i, k, v) => setLines((l) => l.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const drop = (i) => setLines((l) => l.filter((_, j) => j !== i));
+  const total = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
+  return { lines, add, set, drop, total, clear: () => setLines([]) };
+}
+
+function CartLines({ cart, notes }) {
+  return (
+    <ul className="cart">
+      {cart.lines.map((l, i) => (
+        <li key={l.productId || i}>
+          <b>{l.desc}</b>
+          <input type="number" min="0" step="any" aria-label={`Quantity of ${l.desc}`} value={l.qty} onChange={(e) => cart.set(i, 'qty', e.target.value)} />
+          <input type="number" min="0" step="any" aria-label={`Rate of ${l.desc}`} value={l.price} onChange={(e) => cart.set(i, 'price', e.target.value)} />
+          <button type="button" className="icon-btn" aria-label={`Remove ${l.desc}`} onClick={() => cart.drop(i)}><I n="x" /></button>
+          {notes && <input className="note" placeholder="Kitchen note" value={l.note || ''} onChange={(e) => cart.set(i, 'note', e.target.value)} />}
+        </li>
+      ))}
+      {!cart.lines.length && <li className="muted">Nothing added yet.</li>}
+    </ul>
+  );
+}
+
+/* ---------- billing counter ---------- */
+
+function Counter() {
+  const products = useItems('products');
+  const customers = useItems('customers');
+  const cart = useCart();
+  const [mode, setMode] = useState('cash');
+  const [customerId, setCustomerId] = useState('');
+  const [discount, setDiscount] = useState('');
+  const [sale, setSale] = useState(null);
+  const [busy, run] = useAction();
+  const total = Math.max(0, cart.total - (Number(discount) || 0));
+  const save = () => run(async () => {
+    setSale(await post('x/sale', { items: cart.lines, mode, customerId, discount }));
+    cart.clear(); setDiscount(''); setCustomerId(''); setMode('cash'); products.reload();
+  }, 'Bill saved');
+  return (
+    <>
+      <div className="page-head"><h1>Billing counter</h1><Link className="b ghost" to="/app/r/sales">Past bills</Link></div>
+      <State loading={products.loading} error={products.error} onRetry={products.reload}>
+        <div className="pos">
+          <section className="card"><ProductPicker products={products.items} onPick={cart.add} /></section>
+          <section className="card">
+            <h2>Bill</h2>
+            <CartLines cart={cart} />
+            <label>Customer<select value={customerId} onChange={(e) => setCustomerId(e.target.value)}><option value="">Walk-in</option>{customers.items.map((c) => <option key={c.id} value={c.id}>{c.name}{c.phone ? ` · ${c.phone}` : ''}</option>)}</select></label>
+            <label>Discount (₹)<input type="number" min="0" value={discount} onChange={(e) => setDiscount(e.target.value)} /></label>
+            <p className="grand">{inr(total)}</p>
+            <PayPicker total={total} mode={mode} setMode={setMode} />
+            <button className="b primary block" disabled={busy || !cart.lines.length} onClick={save}>{busy ? 'Saving…' : mode === 'credit' ? 'Save as credit' : 'Paid, save bill'}</button>
+          </section>
+        </div>
+      </State>
+      {sale && <Receipt sale={sale} onClose={() => setSale(null)} />}
+    </>
+  );
+}
+
+/* ---------- tables and kitchen ---------- */
+
+function useLive(reload, seconds = 8) {
+  useEffect(() => {
+    const t = setInterval(() => { if (!document.hidden) reload(); }, seconds * 1000);
+    return () => clearInterval(t);
+  }, [reload, seconds]);
+}
+
+const NEXT = { new: ['preparing', 'Start'], preparing: ['ready', 'Ready'], ready: ['served', 'Served'] };
+
+function TableSheet({ table, tab, products, onClose, onChanged, onBill }) {
+  const cart = useCart();
+  const [mode, setMode] = useState('cash');
+  const [busy, run] = useAction();
+  const lines = (tab?.lines || []).filter((l) => l.state !== 'cancelled');
+  const total = lines.reduce((s, l) => s + l.qty * l.price, 0);
+  return (
+    <Sheet title={`Table ${table}`} onClose={onClose}>
+      {lines.length > 0 && (
+        <ul className="mini">{lines.map((l) => (
+          <li key={l.id}><span>{l.qty} × {l.name}</span><span><Badge v={l.state} /> {inr(l.qty * l.price)}
+            {l.state !== 'served' && <button className="icon-btn" aria-label={`Cancel ${l.name}`} onClick={() => run(async () => { await post('x/tab-line', { id: tab.id, lineId: l.id, state: 'cancelled' }); onChanged(); })}><I n="x" /></button>}</span></li>
+        ))}</ul>
+      )}
+      <h3>Add items</h3>
+      <ProductPicker products={products} onPick={cart.add} placeholder="Type a dish…" />
+      {cart.lines.length > 0 && <><CartLines cart={cart} notes /><button className="b primary block" disabled={busy} onClick={() => run(async () => { await post('x/tab-add', { table, items: cart.lines }); cart.clear(); onChanged(); }, 'Sent to kitchen')}>Send to kitchen</button></>}
+      {lines.length > 0 && !cart.lines.length && (
+        <>
+          <p className="grand">{inr(total)}</p>
+          <PayPicker total={total} mode={mode} setMode={setMode} credit={false} />
+          <button className="b primary block" disabled={busy} onClick={() => run(async () => onBill(await post('x/tab-bill', { id: tab.id, mode })), 'Table billed')}>Bill table</button>
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+function Kitchen() {
+  const tabs = useItems('tabs');
+  const tables = useItems('tables');
+  const products = useItems('products');
+  const [view, setView] = useState('tables');
+  const [table, setTable] = useState('');
+  const [sale, setSale] = useState(null);
+  const [, run] = useAction();
+  const reload = tabs.reload;
+  useLive(reload);
+  const open = tabs.items.filter((t) => t.status === 'open');
+  const names = [...new Set([...tables.items.map((t) => t.name).reverse(), ...open.map((t) => t.table)])];
+  const queue = open.flatMap((t) => t.lines.filter((l) => NEXT[l.state]).map((l) => ({ ...l, tab: t }))).sort((a, b) => a.at.localeCompare(b.at));
+  return (
+    <>
+      <div className="page-head"><h1>Tables & kitchen</h1>
+        <div className="head-actions">
+          <div className="seg">{['tables', 'kitchen'].map((v) => <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>{label(v)}</button>)}</div>
+          <Link className="b ghost" to="/app/r/tables">Manage tables</Link>
+        </div>
+      </div>
+      <State loading={tabs.loading || tables.loading} error={tabs.error} onRetry={reload}>
+        {view === 'tables' ? (
+          <div className="floor">
+            {names.map((name) => {
+              const t = open.find((x) => x.table === name);
+              const ready = t?.lines.some((l) => l.state === 'ready');
+              return <button key={name} className={t ? (ready ? 'ready' : 'busy') : ''} onClick={() => setTable(name)}><b>{name}</b><span>{t ? inr(t.lines.filter((l) => l.state !== 'cancelled').reduce((s, l) => s + l.qty * l.price, 0)) : 'Free'}</span>{ready && <small>Food ready</small>}</button>;
+            })}
+            <button onClick={() => setTable('Takeaway')}><b>+ Takeaway</b></button>
+            {!names.length && <p className="muted">Add your tables first with “Manage tables”.</p>}
+          </div>
+        ) : (
+          <div className="kds">
+            {queue.map((l) => (
+              <article key={l.id} className={l.state}>
+                <header><b>{l.tab.table}</b><small>{Math.max(0, Math.round((Date.now() - new Date(l.at)) / 60000))} min</small></header>
+                <p><b>{l.qty} ×</b> {l.name}</p>
+                {l.note && <p className="late">{l.note}</p>}
+                <button className="b primary block" onClick={() => run(async () => { await post('x/tab-line', { id: l.tab.id, lineId: l.id, state: NEXT[l.state][0] }); reload(); })}>{NEXT[l.state][1]}</button>
+              </article>
+            ))}
+            {!queue.length && <p className="muted">No pending orders.</p>}
+          </div>
+        )}
+      </State>
+      {table && <TableSheet key={table} table={table} tab={open.find((t) => t.table === table)} products={products.items} onClose={() => setTable('')} onChanged={reload} onBill={(s) => { setTable(''); setSale(s); reload(); products.reload(); }} />}
+      {sale && <Receipt sale={sale} onClose={() => setSale(null)} />}
+    </>
+  );
+}
+
+/* ---------- schedule: a day by doctor/stylist/table, or a two-week room calendar ---------- */
+
+const shift = (date, n) => { const d = new Date(`${date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+function Schedule() {
+  const keys = Object.keys(RESOURCES).filter((k) => RESOURCES[k].clash && !RESOURCES[k].clash.weekly);
+  const [type, setType] = useState(keys[0]);
+  const [date, setDate] = useState(today());
+  const def = RESOURCES[type];
+  const records = useItems(type);
+  const customers = useItems('customers');
+  const rooms = useItems('rooms');
+  if (!def) return <p className="empty">Nothing to schedule in this edition.</p>;
+  const rule = def.clash;
+  const live = records.items.filter((r) => !['cancelled', 'no-show'].includes(r.status));
+  const name = (r) => customers.items.find((c) => c.id === r.customerId)?.name || r[def.title] || def.one;
+  const newLink = (by, extra) => `/app/r/${type}/new?${new URLSearchParams({ [rule.by]: by, ...extra })}`;
+  const range = Boolean(rule.endDate);
+  const span = range ? 14 : 1;
+  const dates = Array.from({ length: span }, (_, i) => shift(date, i));
+  const resources = [...new Set([...(type === 'stays' ? rooms.items.map((r) => r.name) : []), ...live.map((r) => String(r[rule.by]).trim())])].filter(Boolean).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  return (
+    <>
+      <div className="page-head"><h1>{range ? 'Room calendar' : 'Day view'}</h1><Link className="b primary" to={`/app/r/${type}/new?${rule.date}=${date}`}><I n="plus" /> New {def.one.toLowerCase()}</Link></div>
+      <div className="toolbar">
+        {keys.length > 1 && <select aria-label="Schedule" value={type} onChange={(e) => setType(e.target.value)}>{keys.map((k) => <option key={k} value={k}>{RESOURCES[k].label}</option>)}</select>}
+        <button className="b" onClick={() => setDate(shift(date, -(range ? 7 : 1)))} aria-label="Earlier">‹</button>
+        <input type="date" aria-label="Date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
+        <button className="b" onClick={() => setDate(shift(date, range ? 7 : 1))} aria-label="Later">›</button>
+        <button className="b ghost" onClick={() => setDate(today())}>Today</button>
+      </div>
+      <State loading={records.loading} error={records.error} onRetry={records.reload}>
+        {range ? (
+          <div className="card tape">
+            <table>
+              <thead><tr><th>Room</th>{dates.map((d) => <th key={d} className={d === today() ? 'now' : ''}>{new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</th>)}</tr></thead>
+              <tbody>
+                {resources.map((room) => (
+                  <tr key={room}>
+                    <th>{room}</th>
+                    {dates.map((d) => {
+                      const r = live.find((x) => String(x[rule.by]).trim() === room && x[rule.date] <= d && d < x[rule.endDate]);
+                      const roomId = rooms.items.find((x) => x.name === room)?.id;
+                      return <td key={d}>{r ? <Link className={`slot s-${r.status}`} to={`/app/r/${type}/${r.id}`} title={name(r)}>{name(r)}</Link> : <Link className="free" aria-label={`Book ${room} on ${d}`} to={newLink(room, { checkIn: d, checkOut: shift(d, 1), ...(roomId && { roomId }) })}>+</Link>}</td>;
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!resources.length && <p className="muted">Add your <Link to="/app/r/rooms">rooms</Link> first.</p>}
+          </div>
+        ) : (
+          <div className="dayview">
+            {resources.map((who) => {
+              const booked = live.filter((r) => String(r[rule.by]).trim() === who && r[rule.date] === date).sort((a, b) => a[rule.start].localeCompare(b[rule.start]));
+              return (
+                <section key={who} className="card">
+                  <h2>{who} <span className="count">{booked.length}</span></h2>
+                  <ul className="mini">{booked.map((r) => <li key={r.id}><Link to={`/app/r/${type}/${r.id}`}>{r[rule.start]}–{r[rule.end]} · {name(r)}</Link><Badge v={r.status} /></li>)}{!booked.length && <li className="muted">Free all day</li>}</ul>
+                  <Link className="b ghost" to={newLink(who, { [rule.date]: date })}><I n="plus" /> Book</Link>
+                </section>
+              );
+            })}
+            {!resources.length && <p className="muted">Create the first booking and each {rule.by} gets a column here.</p>}
+          </div>
+        )}
+      </State>
+    </>
+  );
+}
+
+/* ---------- goods received ---------- */
+
+function Stock() {
+  const products = useItems('products');
+  const vendors = useItems('vendors');
+  const received = useItems('purchases');
+  const blank = { productId: '', qty: '', cost: '', batchNo: '', expiry: '' };
+  const [rows, setRows] = useState([blank]);
+  const [vendorId, setVendor] = useState('');
+  const [busy, run] = useAction();
+  const set = (i, k) => (e) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: e.target.value } : r)));
+  const withBatches = Boolean(RESOURCES.batches);
+  const { toast } = useAdmin();
+  const [camera, setCamera] = useState(false);
+  const scanned = (code) => {
+    const hit = findByCode(products.items, code);
+    if (!hit) { toast(`No item has barcode ${code}`, true); return; }
+    setRows((all) => {
+      const at = all.findIndex((r) => r.productId === hit.id);
+      if (at >= 0) return all.map((r, i) => (i === at ? { ...r, qty: (Number(r.qty) || 0) + 1 } : r));
+      return [...all.filter((r) => r.productId), { ...blank, productId: hit.id, qty: 1, cost: hit.cost || '' }];
+    });
+  };
+  useHardwareScanner(scanned);
+  const submit = (e) => {
+    e.preventDefault();
+    run(async () => { await post('x/receive', { vendorId, items: rows }); setRows([blank]); products.reload(); received.reload(); }, 'Stock added');
+  };
+  return (
+    <>
+      <div className="page-head"><h1>Receive stock</h1><button type="button" className="b" onClick={() => setCamera(true)}>Scan with camera</button></div>
+      {camera && <CameraScanner onCode={scanned} onClose={() => setCamera(false)} />}
+      <form className="card" onSubmit={submit}>
+        <label>Supplier<select value={vendorId} onChange={(e) => setVendor(e.target.value)}><option value="">None</option>{vendors.items.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
+        {rows.map((r, i) => (
+          <div className="item-row" key={i}>
+            <label className="col-item">Item<select required value={r.productId} onChange={set(i, 'productId')}><option value="">Choose…</option>{products.items.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+            <label>Qty<input type="number" required min="0.001" step="any" value={r.qty} onChange={set(i, 'qty')} /></label>
+            <label>Unit cost<input type="number" min="0" step="any" value={r.cost} onChange={set(i, 'cost')} /></label>
+            {withBatches && <><label>Batch<input value={r.batchNo} onChange={set(i, 'batchNo')} /></label><label>Expiry<input type="date" value={r.expiry} onChange={set(i, 'expiry')} /></label></>}
+            {rows.length > 1 && <button type="button" className="icon-btn" aria-label="Remove row" onClick={() => setRows(rows.filter((_, j) => j !== i))}><I n="x" /></button>}
+          </div>
+        ))}
+        <div className="save-bar"><button type="button" className="b" onClick={() => setRows([...rows, blank])}><I n="plus" /> Add row</button><button className="b primary" disabled={busy}>Add to stock</button></div>
+        {!products.items.length && <p className="muted">First <Link to="/app/r/products/new">create your items</Link> or import them.</p>}
+      </form>
+      <section className="card"><h2>Recently received</h2>
+        <ul className="mini">{received.items.slice(0, 15).map((p) => <li key={p.id}><Link to={`/app/r/purchases/${p.id}`}>{p.number} · {p.lines.map((l) => `${l.qty} ${l.desc}`).join(', ')}</Link><span>{day(p.date)}</span></li>)}{!received.items.length && <li className="muted">Nothing yet.</li>}</ul>
+      </section>
+    </>
+  );
+}
+
+/* ---------- production ---------- */
+
+function Production() {
+  const orders = useItems('workorders');
+  const boms = useItems('boms');
+  const products = useItems('products');
+  const [entry, setEntry] = useState({});
+  const [busy, run] = useAction();
+  const byId = useMemo(() => Object.fromEntries(products.items.map((p) => [p.id, p])), [products.items]);
+  const open = orders.items.filter((o) => o.status !== 'done');
+  return (
+    <>
+      <div className="page-head"><h1>Production</h1><div className="head-actions"><Link className="b" to="/app/r/boms">Bills of materials</Link><Link className="b primary" to="/app/r/workorders/new"><I n="plus" /> Work order</Link></div></div>
+      <State loading={orders.loading || boms.loading || products.loading} error={orders.error} onRetry={orders.reload}>
+        {open.map((o) => {
+          const bom = boms.items.find((b) => b.productId === o.productId);
+          const left = Math.max(0, o.quantity - (o.produced || 0));
+          const value = entry[o.id] || {};
+          const set = (k) => (e) => setEntry({ ...entry, [o.id]: { ...value, [k]: e.target.value } });
+          return (
+            <section key={o.id} className="card">
+              <h2><Link to={`/app/r/workorders/${o.id}`}>{o.title}</Link> <Badge v={o.status} /></h2>
+              <p>{byId[o.productId]?.name || 'No finished item set'} · {o.produced || 0} of {o.quantity} made{o.due ? ` · due ${day(o.due)}` : ''}</p>
+              <progress max={o.quantity} value={o.produced || 0} />
+              {bom ? (
+                <ul className="mini">{(bom.components || []).map((c) => {
+                  const need = Number(c.qty) * left;
+                  const have = Number(byId[c.productId]?.stock) || 0;
+                  return <li key={c.productId}><span>{byId[c.productId]?.name}</span><span className={have < need ? 'late' : ''}>need {Math.round(need * 100) / 100}, have {have}{have < need ? ', short' : ''}</span></li>;
+                })}</ul>
+              ) : <p className="muted">No bill of materials for this item.</p>}
+              {bom && (
+                <form className="share" onSubmit={(e) => { e.preventDefault(); run(async () => { await post('x/produce', { id: o.id, ...value }); setEntry({ ...entry, [o.id]: {} }); orders.reload(); products.reload(); }, 'Output recorded and materials used'); }}>
+                  <input type="number" min="0" step="any" required placeholder="Good qty" aria-label="Good quantity" value={value.qty || ''} onChange={set('qty')} />
+                  <input type="number" min="0" step="any" placeholder="Rejected" aria-label="Rejected quantity" value={value.rejected || ''} onChange={set('rejected')} />
+                  <button className="b primary" disabled={busy}>Record output</button>
+                </form>
+              )}
+            </section>
+          );
+        })}
+        {!open.length && <p className="empty">No open work orders.</p>}
+      </State>
+    </>
+  );
+}
+
+/* ---------- fees ---------- */
+
+function Fees() {
+  const { org } = useAdmin();
+  const fees = useItems('fees');
+  const people = useItems('customers');
+  const [form, setForm] = useState({ title: '', amount: '', due: today(), batch: '' });
+  const [paying, setPaying] = useState(null);
+  const [mode, setMode] = useState('cash');
+  const [sale, setSale] = useState(null);
+  const [busy, run] = useAction();
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const batches = [...new Set(people.items.map((p) => p.batch).filter(Boolean))];
+  const due = fees.items.filter((f) => f.status === 'due').sort((a, b) => a.due.localeCompare(b.due));
+  const who = (f) => people.items.find((p) => p.id === f.customerId);
+  const plural = RESOURCES.customers.label.toLowerCase();
+  return (
+    <>
+      <div className="page-head"><h1>Collect fees</h1><Link className="b ghost" to="/app/r/fees">All fees</Link></div>
+      <div className="cols">
+        <section className="card">
+          <h2>To collect <span className="count">{due.length}</span></h2>
+          <ul className="mini">
+            {due.map((f) => {
+              const p = who(f);
+              const message = `Hi ${p?.name || ''}, a reminder from ${org.name}: ${f.title} of ${inr(f.amount)} is due on ${day(f.due)}.`;
+              const phone = String(p?.guardianPhone || p?.phone || '').replace(/\D/g, '');
+              return (
+                <li key={f.id}>
+                  <span>{p?.name} · {f.title}<br /><small className={f.due < today() ? 'late' : ''}>due {day(f.due)}</small></span>
+                  <span><b>{inr(f.amount)}</b> {phone && <a className="b ghost" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${phone.length === 10 ? `91${phone}` : phone}?text=${encodeURIComponent(message)}`}>Remind</a>} <button className="b primary" onClick={() => { setPaying(f); setMode('cash'); }}>Collect</button></span>
+                </li>
+              );
+            })}
+            {!due.length && <li className="muted">Nothing outstanding.</li>}
+          </ul>
+        </section>
+        <form className="card" onSubmit={(e) => { e.preventDefault(); run(async () => { const r = await post('x/fees-generate', form); fees.reload(); if (!r.created) throw new Error('Everyone already has this fee, or there is no one to charge'); }, 'Fees raised'); }}>
+          <h2>Raise a fee for everyone</h2>
+          <label>Fee name<input required placeholder="January tuition" value={form.title} onChange={set('title')} /></label>
+          <label>Amount (₹)<input type="number" required min="1" value={form.amount} onChange={set('amount')} /></label>
+          <label>Due date<input type="date" required value={form.due} onChange={set('due')} /></label>
+          {batches.length > 0 && <label>Only this batch<select value={form.batch} onChange={set('batch')}><option value="">All {plural}</option>{batches.map((b) => <option key={b} value={b}>{b}</option>)}</select></label>}
+          <button className="b primary" disabled={busy}>Raise for {form.batch || `all ${plural}`}</button>
+        </form>
+      </div>
+      {paying && (
+        <Sheet title={`Collect ${inr(paying.amount)}`} onClose={() => setPaying(null)}>
+          <p>{who(paying)?.name} · {paying.title}</p>
+          <PayPicker total={paying.amount} mode={mode} setMode={setMode} credit={false} />
+          <button className="b primary block" disabled={busy} onClick={() => run(async () => { setSale(await post('x/fee-collect', { id: paying.id, mode })); setPaying(null); fees.reload(); }, 'Collected')}>Money received</button>
+        </Sheet>
+      )}
+      {sale && <Receipt sale={sale} onClose={() => setSale(null)} />}
+    </>
+  );
+}
+
+/* ---------- day report ---------- */
+
+export function DayReport() {
+  const sales = useItems('sales');
+  const payments = useItems('payments');
+  const [date, setDate] = useState(today());
+  const [printing, setPrinting] = useState(false);
+  const bills = sales.items.filter((s) => s.date === date && s.status !== 'cancelled');
+  const received = payments.items.filter((p) => p.date === date);
+  const group = (rows, key, value) => Object.entries(rows.reduce((m, r) => ({ ...m, [key(r)]: (m[key(r)] || 0) + value(r) }), {})).sort((a, b) => b[1] - a[1]);
+  const sum = (rows, fn) => rows.reduce((s, r) => s + (Number(fn(r)) || 0), 0);
+  const signed = (p) => (p.direction === 'refund' ? -1 : 1) * p.amount;
+  const body = (
+    <>
+      <div className="stats">
+        <div><small>Bills</small><b>{bills.length}</b></div>
+        <div><small>Billed</small><b>{inr(sum(bills, (b) => b.total))}</b></div>
+        <div><small>Money received</small><b>{inr(sum(received, signed))}</b></div>
+        <div><small>On credit</small><b>{inr(sum(bills.filter((b) => b.status === 'due'), (b) => b.total))}</b></div>
+        <div><small>GST in bills</small><b>{inr(sum(bills, (b) => b.taxAmount))}</b></div>
+      </div>
+      <section className="card"><h2>Received by method</h2><ul className="mini">{group(received, (p) => p.mode, signed).map(([k, v]) => <li key={k}><span>{label(k)}</span><b>{inr(v)}</b></li>)}</ul></section>
+      <section className="card"><h2>What sold</h2><ul className="mini">{group(bills.flatMap((b) => b.lines), (l) => l.desc, (l) => l.qty * l.price).slice(0, 25).map(([k, v]) => <li key={k}><span>{k}</span><b>{inr(v)}</b></li>)}</ul></section>
+    </>
+  );
+  return (
+    <>
+      <div className="page-head"><h1>Day report</h1><div className="head-actions"><input type="date" aria-label="Date" value={date} onChange={(e) => setDate(e.target.value)} /><button className="b" onClick={() => setPrinting(true)}>Print</button></div></div>
+      <State loading={sales.loading || payments.loading} error={sales.error || payments.error} onRetry={sales.reload}>{body}</State>
+      {printing && <Printable title="Day report" onClose={() => setPrinting(false)}><Letterhead /><h3>Day report, {day(date)}</h3>{body}</Printable>}
+    </>
+  );
+}
+
+/* ---------- import from a spreadsheet, and backup ---------- */
+
+export function parseCsv(text) {
+  const rows = [[]];
+  let cell = '';
+  let quoted = false;
+  const src = text.replace(/^﻿/, '');
+  for (let i = 0; i < src.length; i += 1) {
+    const c = src[i];
+    if (quoted) {
+      if (c === '"' && src[i + 1] === '"') { cell += '"'; i += 1; } else if (c === '"') quoted = false; else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ',') { rows.at(-1).push(cell); cell = ''; } else if (c === '\n') { rows.at(-1).push(cell.replace(/\r$/, '')); cell = ''; rows.push([]); } else cell += c;
+  }
+  rows.at(-1).push(cell.replace(/\r$/, ''));
+  return rows.filter((r) => r.some((x) => x.trim()));
+}
+
+export function Import() {
+  const { user, toast } = useAdmin();
+  const types = ['customers', 'products', 'leads', 'vendors'].filter((t) => RESOURCES[t]);
+  const [type, setType] = useState('customers');
+  const [rows, setRows] = useState([]);
+  const [result, setResult] = useState(null);
+  const [busy, run] = useAction();
+  const fields = RESOURCES[type].fields.filter((f) => !f.readOnly && !['items', 'ref', 'user', 'lines'].includes(f.type));
+  const read = useCallback(async (file) => {
+    const [head, ...body] = parseCsv(await file.text());
+    const map = head.map((h) => fields.find((f) => [f.name, f.label].some((v) => v.toLowerCase() === h.trim().toLowerCase()))?.name);
+    if (!map.some(Boolean)) { toast('No column headings matched. Start from the template.', true); return; }
+    setResult(null);
+    setRows(body.map((r) => Object.fromEntries(map.map((name, i) => [name, r[i]?.trim()]).filter(([name, v]) => name && v))));
+  }, [fields, toast]);
+  const send = () => run(async () => {
+    const total = { imported: 0, errors: [] };
+    for (let i = 0; i < rows.length; i += 200) {
+      const r = await post(`import/${type}`, { rows: rows.slice(i, i + 200) });
+      total.imported += r.imported;
+      total.errors.push(...r.errors.map((e) => `Block ${i / 200 + 1}, ${e}`));
+    }
+    setResult(total); setRows([]);
+  });
+  const backup = () => run(async () => download('backup.json', JSON.stringify(await api('export'), null, 1), 'application/json'));
+  return (
+    <>
+      <div className="page-head"><h1>Import & backup</h1></div>
+      <section className="card">
+        <h2>Bring in your existing list</h2>
+        <p className="muted">Save your spreadsheet as CSV. The first row must be column headings.</p>
+        <label>What is it?<select value={type} onChange={(e) => { setType(e.target.value); setRows([]); }}>{types.map((t) => <option key={t} value={t}>{RESOURCES[t].label}</option>)}</select></label>
+        <button className="b ghost" onClick={() => download(`${type}-template.csv`, fields.map((f) => `"${f.label}"`).join(','))}>Download template</button>
+        <label>CSV file<input type="file" accept=".csv,text/csv" onChange={(e) => e.target.files[0] && read(e.target.files[0])} /></label>
+        {rows.length > 0 && <><p>{rows.length} rows ready. First one: {recordTitle(type, rows[0])}</p><button className="b primary" disabled={busy} onClick={send}>{busy ? 'Importing…' : 'Import'}</button></>}
+        {result && <><p><b>{result.imported} imported.</b></p>{result.errors.map((e) => <p key={e} className="late">{e}</p>)}</>}
+      </section>
+      {user.role === 'owner' && <section className="card"><h2>Backup</h2><p className="muted">Download everything you have entered as one file. Uploaded files are not included.</p><button className="b" disabled={busy} onClick={backup}>Download backup</button></section>}
+    </>
+  );
+}
+
+const screens = () => ({ counter: Counter, kitchen: Kitchen, stock: Stock, production: Production, fees: Fees, inventory: Inventory, field: Field, attendance: Attendance, exams: Exams });
+
+export default function SpecialistScreen() {
+  const { app } = useParams();
+  const { org } = useAdmin();
+  if (app === 'schedule') return <Schedule />;
+  if (app === 'report') return <DayReport />;
+  if (app === 'import') return <Import />;
+  const Screen = INDUSTRIES[org.industry].apps.includes(app) && screens()[app];
+  return Screen ? <Screen key={app} /> : <p className="empty">This screen is not part of your edition.</p>;
+}

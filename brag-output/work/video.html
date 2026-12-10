@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&family=Noto+Sans+Devanagari:wght@400;500;600&display=block" rel="stylesheet">
+<!-- The project's own stylesheets, in the order the app loads them -->
+<link rel="stylesheet" href="../../src/site/site.css">
+<link rel="stylesheet" href="../../src/app/admin.css">
+<link rel="stylesheet" href="../../src/app/theme.css">
+<script src="../../node_modules/qrcode-generator/dist/qrcode.js"></script>
+<style>
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--forest); }
+  .stage { position: absolute; inset: 0; overflow: hidden; }
+  .scene { position: absolute; inset: 0; display: none; }
+  .dark { background: radial-gradient(1400px 800px at 30% 0%, #0f4a33, var(--forest) 62%); color: #fff; }
+  .kick { font: 500 22px var(--mono); letter-spacing: .22em; text-transform: uppercase; color: var(--mint); }
+  .serif { font-family: var(--serif); font-weight: 400; letter-spacing: -.01em; }
+  .center { position: absolute; left: 0; right: 0; text-align: center; }
+  .w { display: inline-block; will-change: transform; }
+
+  /* 1 hook */
+  #shutter { position: absolute; left: 0; right: 0; top: 0; height: 0; background:
+    repeating-linear-gradient(180deg, #0c3d2a 0 34px, #08301f 34px 40px); border-bottom: 10px solid #134f37; box-shadow: 0 20px 60px #0008; }
+  #shutter::after { content: ''; position: absolute; left: 50%; bottom: 14px; width: 120px; height: 12px; margin-left: -60px; border-radius: 6px; background: #1b6a4a; }
+
+  /* 2 reveal */
+  .logo-mark { width: 150px; height: 150px; }
+  .wordmark { font: 700 110px var(--sans); letter-spacing: -.03em; }
+
+  /* stage scenes */
+  .light { background: var(--cream); }
+  .cap { position: absolute; left: 80px; top: 330px; width: 500px; }
+  .cap .kick { color: var(--brand); }
+  .cap h2 { font: 400 70px/1.02 var(--serif); color: var(--ink); margin: 18px 0 26px; }
+  .cap p { font: 500 28px/1.3 var(--sans); color: var(--ink-2); margin: 0; }
+  .win { position: absolute; left: 610px; top: 140px; width: 1240px; height: 799px; border-radius: 16px; overflow: hidden; background: #f4f6f3;
+    box-shadow: 0 0 0 1px rgba(16,22,20,.1), 0 50px 100px -30px rgba(16,22,20,.45); }
+  .chrome { height: 34px; background: #e9e7e0; border-bottom: 1px solid #d8d5cc; position: relative; }
+  .chrome i { position: absolute; top: 12px; width: 11px; height: 11px; border-radius: 50%; }
+  .viewport { position: absolute; top: 34px; left: 0; width: 1180px; height: 728px; transform: scale(1.0508); transform-origin: 0 0; overflow: hidden; }
+  .viewport .admin { min-height: 0; height: 728px; position: relative; overflow: hidden; }
+  .scroller { will-change: transform; }
+  .admin .side { position: absolute; }
+  .cursor { position: absolute; left: 0; top: 0; width: 34px; height: 34px; z-index: 50; pointer-events: none; }
+  .ripple { position: absolute; width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; border: 3px solid var(--brand); z-index: 49; }
+  .wa-pop { position: absolute; z-index: 40; width: 400px; border-radius: 16px; overflow: hidden; background: #efe7dd; box-shadow: 0 30px 60px -10px rgba(0,0,0,.35); transform-origin: 0 0; }
+  .wa-pop header { background: #075e54; color: #fff; padding: 12px 16px; display: flex; gap: 12px; align-items: center; font: 600 16px var(--sans); }
+  .wa-pop header span { width: 36px; height: 36px; border-radius: 50%; background: #d9fdd3; color: #075e54; display: grid; place-items: center; font-weight: 700; }
+  .wa-pop header small { display: block; font-weight: 400; opacity: .8; font-size: 12px; }
+  .wa-body { padding: 16px; position: relative; min-height: 150px; }
+  .bubble { position: absolute; left: 16px; right: 16px; top: 16px; background: #d9fdd3; border-radius: 12px 2px 12px 12px; padding: 10px 14px; font: 15px/1.45 var(--sans); color: #111; }
+  .bubble.hi { font-family: 'Noto Sans Devanagari', var(--sans); }
+  .wa-send { display: flex; gap: 10px; padding: 10px 14px; background: #f0f2f5; align-items: center; }
+  .wa-send div { flex: 1; height: 36px; border-radius: 18px; background: #fff; }
+  .wa-send b { width: 40px; height: 40px; border-radius: 50%; background: #00a884; display: grid; place-items: center; color: #fff; }
+  .flash { outline: 3px solid var(--brand); outline-offset: -3px; }
+  .admin .toasts { position: absolute; bottom: 40px; }
+
+  /* 5 editions */
+  .tradewall { position: absolute; inset: 60px 80px; display: grid; grid-template-columns: repeat(5, 1fr); grid-auto-rows: 1fr; align-items: center; }
+  .tradewall span { font: 400 50px var(--serif); color: var(--mint); text-align: center; }
+  /* 6 outro */
+  .cta { display: inline-block; font: 600 26px var(--mono); letter-spacing: .14em; background: var(--brand); color: #fff; padding: 24px 46px; border-radius: 6px; }
+</style></head>
+<body><div class="stage">
+
+<!-- 1 HOOK -->
+<section class="scene dark" id="s1">
+  <div id="shutter"></div>
+  <div class="center kick" id="s1k" style="top:540px">The shutter is half down.</div>
+  <div class="center serif" id="s1h" style="top:600px;font-size:170px;line-height:1">
+    <span class="w">Who</span> <span class="w">owes</span> <span class="w">me</span> <span class="w">money?</span>
+  </div>
+</section>
+
+<!-- 2 REVEAL -->
+<section class="scene dark" id="s2">
+  <div class="center" style="top:200px"><img class="logo-mark" id="s2logo" src="../../public/icon.svg"></div>
+  <div class="center wordmark" id="s2name" style="top:370px">Orvanta</div>
+  <div class="center kick" id="s2k" style="top:530px">CRM, billing and operations for India</div>
+  <div class="center serif" id="s2t" style="top:600px;font-size:92px;line-height:1.02">The CRM that tells your team<br>what to do next.</div>
+</section>
+
+<!-- 3+4 APP -->
+<section class="scene light" id="s3">
+  <div class="cap" id="cap3">
+    <div class="kick">Today’s Moves</div>
+    <h2 id="cap3h">Every morning, a ranked list of what needs you.</h2>
+    <p id="cap3p">Message already written. English or <span style="font-family:'Noto Sans Devanagari'">हिंदी</span>.</p>
+  </div>
+  <div class="cap" id="cap4">
+    <div class="kick">Billing counter</div>
+    <h2>Scan. Bill.<br>UPI. Done.</h2>
+    <p id="cap4p">Stock drops as you sell.</p>
+  </div>
+  <div class="win" id="win">
+    <div class="chrome"><i style="left:16px;background:#e5534b"></i><i style="left:34px;background:#e9b43c"></i><i style="left:52px;background:#3fb950"></i></div>
+    <div class="viewport"><div class="admin" id="app">
+      <aside class="side">
+        <a class="brand"><img src="../../public/icon.svg" alt=""><span>Meera Store</span></a>
+        <a class="side-link" id="nav-today"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 3l9 8M5 10v10h5v-6h4v6h5V10"/></svg> Today</a>
+        <a class="side-link"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V4m0 16h16M8 16v-5m4 5V8m4 8v-3"/></svg> Numbers</a>
+        <h3>Work</h3>
+        <a class="side-link" id="nav-counter"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6"/></svg> Billing counter</a>
+        <a class="side-link"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h11v10H3zm11 4h4l3 3v3h-7M7 19a2 2 0 100-4 2 2 0 000 4zm10 0a2 2 0 100-4 2 2 0 000 4z"/></svg> Receive stock</a>
+        <a class="side-link"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h18v12H3zM9 8V4h6v4M3 13h18"/></svg> Inventory</a>
+        <a class="side-link"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14m6-12v14"/></svg> Field sales</a>
+        <a class="side-link"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V4m0 16h16M8 16v-5m4 5V8m4 8v-3"/></svg> Day report</a>
+        <a class="side-link"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m-6 6l6-6 6 6"/></svg> Import &amp; backup</a>
+        <h3>Your industry</h3>
+        <a class="side-link"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 100 18 9 9 0 000-18zm0 4v5l3 2"/></svg> Batches &amp; expiry</a>
+        <a class="side-link"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7M9 7h3"/></svg> Purchase orders</a>
+        <h3>Sales</h3>
+        <a class="side-link"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l2 3h4l2-3h5"/></svg> Leads</a>
+        <a class="side-link"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11a4 4 0 100-8 4 4 0 000 8zm-7 10a7 7 0 0114 0M17 4a4 4 0 010 7m5 10a7 7 0 00-4-6"/></svg> Customers</a>
+      </aside>
+      <div class="main">
+        <header class="topbar"><div class="global-search"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4a7 7 0 100 14 7 7 0 000-14zm5 12l5 5"/></svg><input type="search" placeholder="Search everything…"></div><a class="avatar">M</a></header>
+        <main class="content"><div class="scroller" id="scroller">
+
+          <!-- Today (mirrors src/app/Today.jsx) -->
+          <div class="today" id="today">
+            <section class="today-hero">
+              <div>
+                <p>Good morning, Meera</p>
+                <h1><em id="stake">₹10,370</em> is waiting to be collected</h1>
+                <div class="hero-chips"><span>₹10,645 collected this week</span><a>See all numbers</a></div>
+              </div>
+              <div class="ring" style="--share:0"><div><b>0</b><small>done today</small></div></div>
+            </section>
+            <div class="today-bar">
+              <div class="filters"><button aria-pressed="true">Everything <i>4</i></button><button>Money <i>2</i></button><button>Sales <i>1</i></button><button>Stock <i>1</i></button></div>
+              <div class="filters"><button id="btn-en" aria-pressed="true">EN</button><button id="btn-hi">हिं</button></div>
+            </div>
+            <ul class="moves" id="moves"></ul>
+          </div>
+
+          <!-- Billing counter (mirrors Counter in src/app/Specialist.jsx) -->
+          <div id="counter">
+            <div class="page-head"><h1>Billing counter</h1><a class="b ghost">Past bills</a></div>
+            <div class="pos">
+              <section class="card">
+                <form class="scan-row"><input class="big-input" id="scan" type="search" placeholder="Scan a barcode or type a name…"><button type="button" class="b">Camera</button></form>
+                <div class="product-grid" id="grid"></div>
+              </section>
+              <section class="card">
+                <h2>Bill</h2>
+                <ul class="cart" id="cart"></ul>
+                <label>Customer<select><option>Walk-in</option></select></label>
+                <p class="grand" id="grand">₹0</p>
+                <div class="seg pay" id="seg"><button type="button" class="on">Cash</button><button type="button">UPI</button><button type="button">Card</button><button type="button">Bank transfer</button><button type="button">Credit</button></div>
+                <figure id="qr" style="text-align:center;margin:10px auto"><img id="qrimg" width="150" height="150" style="image-rendering:pixelated"><figcaption style="font-size:12px">Scan with any UPI app · meerastore@upi</figcaption></figure>
+                <button class="b primary block" id="paid">Paid, save bill</button>
+              </section>
+            </div>
+          </div>
+
+        </div></main>
+      </div>
+      <div class="toasts"><div id="toast">Bill saved</div></div>
+      <div class="wa-pop" id="wa">
+        <header><span>R</span><div>Ravi<small>WhatsApp</small></div></header>
+        <div class="wa-body">
+          <div class="bubble" id="b-en">Hi Ravi, a gentle reminder from Meera Store: ₹2,450 is pending for bill BL/26-27/0003. Could you clear it today? Thank you.</div>
+          <div class="bubble hi" id="b-hi">नमस्ते Ravi जी, Meera Store की ओर से एक विनम्र याद: bill BL/26-27/0003 के ₹2,450 बाकी हैं। क्या आज भुगतान हो सकेगा? धन्यवाद।</div>
+        </div>
+        <div class="wa-send"><div></div><b>➤</b></div>
+      </div>
+      <div class="ripple" id="rip"></div>
+      <svg class="cursor" id="cur" viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.5L10 19z" fill="#101614" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>
+    </div></div>
+  </div>
+</section>
+
+<!-- 5 EDITIONS -->
+<section class="scene dark" id="s5">
+  <div class="tradewall" id="trades"></div>
+  <div class="center serif" id="s5h" style="top:400px;font-size:150px;line-height:1">Made for your trade.</div>
+  <div class="center kick" id="s5k" style="top:590px;font-size:28px">23 ready-made editions</div>
+</section>
+
+<!-- 6 OUTRO -->
+<section class="scene dark" id="s6">
+  <div class="center" style="top:150px"><img class="logo-mark" id="s6logo" src="../../public/icon.svg" style="width:120px;height:120px"></div>
+  <div class="center wordmark" id="s6name" style="top:290px;font-size:84px">Orvanta</div>
+  <div class="center serif" id="s6t" style="top:420px;font-size:150px;line-height:1">Know your next move.</div>
+  <div class="center" id="s6s" style="top:610px;font:500 34px var(--sans);color:#b9d3c6">Free for 2 users · Paid plans from ₹499 per user per month</div>
+  <div class="center" id="s6b" style="top:720px"><span class="cta" id="cta">START FREE TRIAL</span></div>
+</section>
+
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const cl = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const P = (t, a, b) => cl((t - a) / (b - a));
+const eo = (x) => 1 - Math.pow(1 - x, 3);
+const eb = (x) => (x <= 0 ? 0 : 1 + 2.4 * Math.pow(x - 1, 3) + 1.4 * Math.pow(x - 1, 2));
+const inr = (v) => '₹' + Math.round(v).toLocaleString('en-IN');
+const show = (el, on) => { el.style.display = on ? 'block' : 'none'; };
+const fade = (el, o, y = 0, s = 1) => { el.style.opacity = o; el.style.transform = `translateY(${y}px) scale(${s})`; };
+const icon = (d) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+const WA = 'M4 20l1.5-4.5A8.5 8.5 0 1112 20.5a8.5 8.5 0 01-3.8-.9zM9 8c0 4 3 7 7 7l1-2-2.5-1-1 1c-1.5-.5-2.5-1.5-3-3l1-1L10.500 7z';
+const PH = 'M5 3h4l2 5-3 2a11 11 0 006 6l2-3 5 2v4a2 2 0 01-2 2C10 21 3 14 3 5a2 2 0 012-2z';
+const CK = 'M4 12l5 5L20 6';
+
+// Move cards (illustrative records from shared/campaigns.js; amounts add up to the hero total)
+const MOVES = [
+  ['money', 'Collect ₹2,450 from Ravi', 'bill BL/26-27/0003 · waiting 6 days', '₹2,450', true],
+  ['money', 'Collect ₹7,920 from Neha', 'OR/26-27/0001 · waiting 9 days', '₹7,920', true],
+  ['sales', 'Follow up with Hotel Sunrise', 'Monthly grocery supply · due today', '₹45,000', true],
+  ['stock', 'Reorder 3 items', 'Basmati Rice 5kg, Sunflower Oil 1L, Bath Soap', '', false],
+];
+$('moves').innerHTML = MOVES.map(([k, title, why, amt, phone], i) => `
+  <li class="move k-${k}" id="mv${i}"><div class="move-face"><span class="move-mark"></span>
+    <div class="move-body"><a>${title}</a><p>${why}</p></div>${amt ? `<strong class="move-amount">${amt}</strong>` : ''}
+    <div class="move-actions">${phone ? `<a class="mv wa" id="wa${i}">${icon(WA)} WhatsApp</a><a class="mv">${icon(PH)} Call</a>` : '<a class="mv wa">Open</a>'}
+    <button class="mv">${icon(CK)} Done</button><button class="mv quiet">Later</button></div></div></li>`).join('');
+
+const PRODUCTS = [['Basmati Rice 5kg', 640, 4], ['Toor Dal 1kg', 175, 34], ['Tea 500g', 280, 22], ['Biscuits', 30, 116], ['Atta 10kg', 460, 16], ['Sunflower Oil 1L', 165, 3], ['Bath Soap (4 pack)', 140, 6]];
+$('grid').innerHTML = PRODUCTS.map(([n, p, s], i) => `<button type="button" id="pg${i}"><b>${n}</b><span>${inr(p)}</span><small id="left${i}">${s} left</small></button>`).join('');
+const ADDS = [[13.5, 0, 1], [14.0, 1, 1], [14.5, 2, 1], [15.0, 3, 2]]; // time, product, qty
+
+const qr = qrcode(0, 'M');
+qr.addData('upi://pay?pa=meerastore%40upi&pn=Meera%20Store&am=1155.00&cu=INR');
+qr.make();
+$('qrimg').src = qr.createDataURL(4, 8);
+
+const TRADES = ['Shops', 'Clinics', 'Hospitals', 'Restaurants', 'Hotels', 'Schools', 'Colleges', 'Factories', 'Distributors', 'Startups', '', '', '', '', '', 'Travel', 'Field sales', 'Real estate', 'Salons', 'Gyms', 'CA & legal', 'Agencies', 'Logistics', 'Auto service', 'NGOs'];
+$('trades').innerHTML = TRADES.map((n) => `<span>${n}</span>`).join('');
+
+// Cursor helper: position in app CSS px of an element's centre
+const SCALE = 1.0508;
+function at(el, dx = 0, dy = 0) {
+  const a = $('app').getBoundingClientRect(), r = el.getBoundingClientRect();
+  return [(r.left - a.left + r.width / 2) / SCALE + dx, (r.top - a.top + r.height / 2) / SCALE + dy];
+}
+let cache = {};
+function pos(key, fn) { return cache[key] || (cache[key] = fn()); }
+function cursorPath(t, pts) { // pts: [time, [x,y]] list; ease between
+  let p = pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    const [t0, a] = pts[i - 1], [t1, b] = pts[i];
+    if (t >= t0) { const k = eo(P(t, t0, t1)); p = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]; }
+  }
+  return p;
+}
+function ripple(t, clicks) {
+  const r = $('rip');
+  for (const [ct, xy] of clicks) {
+    const k = P(t, ct, ct + 0.4);
+    if (t >= ct && k < 1) { r.style.display = 'block'; r.style.left = xy[0] + 'px'; r.style.top = xy[1] + 'px'; r.style.opacity = 1 - k; r.style.transform = `scale(${0.4 + k})`; return; }
+  }
+  r.style.display = 'none';
+}
+
+window.render = function (t) {
+  // ---- 1 hook 0–3
+  show($('s1'), t < 3.0);
+  if (t < 3.0) {
+    const out = 1 - P(t, 2.8, 3.0);
+    $('shutter').style.height = (440 * eo(P(t, 0, 2.6))) + 'px';
+    fade($('s1k'), P(t, 0.1, 0.4) * out, 10 * (1 - eo(P(t, 0.1, 0.4))));
+    [...$('s1h').children].forEach((w, i) => { const k = P(t, 0.5 + i * 0.5, 0.75 + i * 0.5); w.style.opacity = k * out; w.style.transform = `translateY(${40 * (1 - eo(k))}px) scale(${0.85 + 0.15 * eb(k)})`; });
+  }
+  // ---- 2 reveal 3–7
+  show($('s2'), t >= 3.0 && t < 7.0);
+  if (t >= 3.0 && t < 7.0) {
+    const out = 1 - P(t, 6.75, 7.0);
+    const l = P(t, 3.0, 3.35); fade($('s2logo'), l * out, 0, 0.3 + 0.7 * eb(l));
+    fade($('s2name'), P(t, 3.2, 3.5) * out, 30 * (1 - eo(P(t, 3.2, 3.5))));
+    fade($('s2k'), P(t, 3.5, 3.75) * out, 10 * (1 - eo(P(t, 3.5, 3.75))));
+    fade($('s2t'), P(t, 3.8, 4.2) * out, 30 * (1 - eo(P(t, 3.8, 4.2))));
+  }
+  // ---- 3+4 app 7–17
+  show($('s3'), t >= 7.0 && t < 17.0);
+  if (t >= 7.0 && t < 17.0) {
+    const sout = 1 - P(t, 16.75, 17.0);
+    const w = eo(P(t, 7.0, 7.45));
+    $('win').style.opacity = w * sout;
+    $('win').style.transform = `translateY(${80 * (1 - w)}px)`;
+    const inToday = t < 12.5;
+    show($('today'), inToday); show($('counter'), !inToday);
+    $('nav-today').classList.toggle('active', inToday); $('nav-counter').classList.toggle('active', !inToday);
+    // captions
+    show($('cap3'), inToday); show($('cap4'), !inToday);
+    if (inToday) {
+      const o = 1 - P(t, 12.2, 12.45);
+      fade($('cap3'), P(t, 7.25, 7.6) * o, 20 * (1 - eo(P(t, 7.25, 7.6))));
+      fade($('cap3p'), P(t, 9.6, 9.9), 14 * (1 - eo(P(t, 9.6, 9.9))));
+      $('today').style.opacity = o;
+      // hero count-up
+      $('stake').textContent = inr(10370 * eo(P(t, 7.3, 8.3)));
+      MOVES.forEach((_, i) => { const k = P(t, 7.6 + i * 0.5, 7.95 + i * 0.5); const el = $('mv' + i); el.style.opacity = k; el.style.transform = `translateY(${-24 * (1 - eo(k))}px)`; });
+      const lang = t >= 11.0 ? 'hi' : 'en';
+      $('btn-en').setAttribute('aria-pressed', lang === 'en'); $('btn-hi').setAttribute('aria-pressed', lang === 'hi');
+      // WhatsApp pop
+      const wa0 = pos('wa0', () => at($('wa0')));
+      const hiB = pos('hi', () => at($('btn-hi')));
+      const wa = $('wa'), wk = P(t, 9.6, 9.85);
+      wa.style.display = t >= 9.6 ? 'block' : 'none';
+      wa.style.left = (wa0[0] + 120) + 'px'; wa.style.top = (wa0[1] - 150) + 'px';
+      wa.style.opacity = wk * o; wa.style.transform = `scale(${0.85 + 0.15 * eb(wk)})`;
+      const hk = P(t, 11.05, 11.3);
+      $('b-en').style.opacity = 1 - hk; $('b-hi').style.opacity = hk;
+      const start = [1060, 640];
+      const c = cursorPath(t, [[8.6, start], [9.5, [wa0[0] + 4, wa0[1] + 4]], [10.4, [wa0[0] + 4, wa0[1] + 4]], [10.95, [hiB[0] + 4, hiB[1] + 4]]]);
+      $('cur').style.display = t >= 8.6 ? 'block' : 'none';
+      $('cur').style.opacity = P(t, 8.6, 8.8) * o;
+      $('cur').style.transform = `translate(${c[0] - 6}px, ${c[1] - 4}px) scale(${(Math.abs(t - 9.5) < 0.08 || Math.abs(t - 11.0) < 0.08) ? 0.85 : 1})`;
+      ripple(t, [[9.5, wa0], [11.0, hiB]]);
+      $('toast').parentNode.style.display = 'none';
+      $('scroller').style.transform = 'none';
+    } else {
+      $('wa').style.display = 'none';
+      const ci = P(t, 12.5, 12.8);
+      $('counter').style.opacity = ci;
+      $('counter').style.transform = `translateY(${16 * (1 - eo(ci))}px)`;
+      fade($('cap4'), P(t, 12.6, 12.95) * sout, 20 * (1 - eo(P(t, 12.6, 12.95))));
+      fade($('cap4p'), P(t, 14.0, 14.3), 14 * (1 - eo(P(t, 14.0, 14.3))));
+      // scanner typing a barcode, then items land on beats
+      const code = '8901234567012', tk = P(t, 12.9, 13.4);
+      $('scan').value = t < 13.5 ? code.slice(0, Math.round(code.length * tk)) : '';
+      const lines = []; let total = 0, prevTotal = 0, lastAdd = -1;
+      ADDS.forEach(([at0, pi, q], i) => {
+        const [n, p, s] = PRODUCTS[pi];
+        const done = t >= at0;
+        $('left' + pi).textContent = (done ? s - q : s) + ' left';
+        $('pg' + pi).classList.toggle('flash', t >= at0 && t < at0 + 0.35);
+        if (done) { lines.push([n, q, p, P(t, at0, at0 + 0.25)]); prevTotal = total; total += p * q; lastAdd = at0; }
+      });
+      $('cart').innerHTML = lines.length ? lines.map(([n, q, p, k]) => `<li style="opacity:${k};transform:translateX(${30 * (1 - eo(k))}px)"><b>${n}</b><input type="number" value="${q}"><input type="number" value="${p}"><button type="button" class="icon-btn">${icon('M6 6l12 12M18 6L6 18')}</button></li>`).join('') : '<li class="muted">Nothing added yet.</li>';
+      const gk = lastAdd < 0 ? 1 : eo(P(t, lastAdd, lastAdd + 0.3));
+      $('grand').textContent = inr(prevTotal + (total - prevTotal) * gk);
+      const upi = t >= 15.5;
+      [...$('seg').children].forEach((b, i) => b.classList.toggle('on', upi ? i === 1 : i === 0));
+      const qk = P(t, 15.5, 15.75);
+      $('qr').style.display = upi ? 'block' : 'none';
+      $('qr').style.opacity = qk;
+      $('scroller').style.transform = `translateY(${-215 * eo(P(t, 15.5, 15.9))}px)`;
+      // cursor: to UPI, then to Paid
+      cache.upi = null; cache.paid = null; // positions move with the scroller
+      const upiB = at($('seg').children[1]);
+      const paidB = at($('paid'));
+      const c = cursorPath(t, [[14.9, [1060, 620]], [15.45, upiB], [15.6, upiB], [15.95, paidB]]);
+      $('cur').style.display = t >= 14.9 ? 'block' : 'none';
+      $('cur').style.opacity = P(t, 14.9, 15.1) * sout;
+      $('cur').style.transform = `translate(${c[0] - 6}px, ${c[1] - 4}px) scale(${(Math.abs(t - 15.5) < 0.08 || Math.abs(t - 16.0) < 0.08) ? 0.85 : 1})`;
+      ripple(t, [[15.5, upiB], [16.0, paidB]]);
+      const tt = P(t, 16.05, 16.25);
+      $('toast').parentNode.style.display = t >= 16.05 ? 'flex' : 'none';
+      $('toast').style.opacity = tt; $('toast').style.transform = `translateY(${20 * (1 - eo(tt))}px)`;
+    }
+  }
+  // ---- 5 editions 17–19
+  show($('s5'), t >= 17.0 && t < 19.0);
+  if (t >= 17.0 && t < 19.0) {
+    const out = 1 - P(t, 18.8, 19.0);
+    [...$('trades').children].forEach((s, i) => { const k = P(t, 17.0 + (i * 7 % 23) * 0.035, 17.2 + (i * 7 % 23) * 0.035); s.style.opacity = 0.22 * k * out; s.style.transform = `scale(${0.8 + 0.2 * eo(k)})`; });
+    fade($('s5h'), P(t, 17.1, 17.4) * out, 0, 0.92 + 0.08 * eb(P(t, 17.1, 17.4)));
+    fade($('s5k'), P(t, 17.45, 17.7) * out, 10 * (1 - eo(P(t, 17.45, 17.7))));
+  }
+  // ---- 6 outro 19–23
+  show($('s6'), t >= 19.0);
+  if (t >= 19.0) {
+    const l = P(t, 19.0, 19.3); fade($('s6logo'), l, 0, 0.3 + 0.7 * eb(l));
+    fade($('s6name'), P(t, 19.15, 19.4), 20 * (1 - eo(P(t, 19.15, 19.4))));
+    fade($('s6t'), P(t, 19.35, 19.7), 30 * (1 - eo(P(t, 19.35, 19.7))));
+    fade($('s6s'), P(t, 19.75, 20.0), 14 * (1 - eo(P(t, 19.75, 20.0))));
+    const b = P(t, 20.0, 20.3); fade($('s6b'), b, 0, 0.8 + 0.2 * eb(b));
+    const pulse = Math.max(0, 1 - Math.abs(t - 21.0) / 0.25);
+    $('cta').style.boxShadow = `0 0 0 ${pulse * 14}px rgba(78,230,163,${0.35 * pulse})`;
+  }
+};
+window.ready = Promise.all([document.fonts.ready, ...[...document.images].map((i) => i.decode().catch(() => {}))]);
+</script>
+</body></html>

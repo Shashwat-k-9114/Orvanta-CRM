@@ -1,0 +1,147 @@
+// "Today's Moves": a short ranked list of what to do now, each with a message ready to send.
+// Plain rules over the business's own records. No AI service, no cost, nothing sent automatically.
+import { can } from '../shared/schema.js';
+import { todayIST } from '../shared/money.js';
+import { json, fail, readJson } from './util.js';
+import { store } from './store.js';
+
+const CLOSED = ['won', 'lost', 'converted', 'enrolled', 'joined', 'booked', 'admitted'];
+const FINISHED = ['done', 'cancelled', 'filed', 'shipped', 'paid', 'returned', 'departed', 'billed', 'churned'];
+const rs = (v) => `₹${Math.round(v).toLocaleString('en-IN')}`;
+const plus = (days) => todayIST(new Date(Date.now() + days * 86400000));
+const daysSince = (date) => Math.max(0, Math.round((new Date(todayIST()) - new Date(String(date).slice(0, 10))) / 86400000));
+const first = (name) => String(name || '').split(' ')[0] || 'there';
+
+const MSG = {
+  due: (v) => ({
+    en: `Hi ${v.name}, a gentle reminder from ${v.biz}: ${v.amount} is pending for ${v.what}. Could you clear it today? Thank you.`,
+    hi: `नमस्ते ${v.name} जी, ${v.biz} की ओर से एक विनम्र याद: ${v.what} के ${v.amount} बाकी हैं। क्या आज भुगतान हो सकेगा? धन्यवाद।`,
+  }),
+  follow: (v) => ({
+    en: `Hi ${v.name}, this is ${v.me} from ${v.biz}. Following up on ${v.what}. When would be a good time to talk?`,
+    hi: `नमस्ते ${v.name} जी, मेरा नाम ${v.me} है, ${v.biz} से। ${v.what} के बारे में बात करनी थी। आपको कब समय मिलेगा?`,
+  }),
+  remind: (v) => ({
+    en: `Hi ${v.name}, a reminder from ${v.biz}: ${v.what} is on ${v.date}. Please reply to confirm.`,
+    hi: `नमस्ते ${v.name} जी, ${v.biz} की ओर से याद: ${v.date} को ${v.what} है। कृपया जवाब देकर पुष्टि करें।`,
+  }),
+  wish: (v) => ({
+    en: `Happy birthday ${v.name}! Warm wishes from all of us at ${v.biz}.`,
+    hi: `जन्मदिन की हार्दिक शुभकामनाएँ ${v.name} जी! ${v.biz} परिवार की ओर से।`,
+  }),
+};
+
+export async function buildMoves(db, { user, org }) {
+  const api = store(db, org);
+  const { schema } = api;
+  const cache = {};
+  const of = async (type) => (schema[type] && can(schema, user.role, type, 'read') ? (cache[type] ||= await api.list(type)) : []);
+  const today = todayIST();
+  const customers = await of('customers');
+  const person = (id) => customers.find((c) => c.id === id);
+  const moves = [];
+  const add = (m) => moves.push(m);
+  const contact = (c, links) => (c ? { name: c.name, phone: c.guardianPhone || c.phone || '', links } : null);
+  const say = (kind, c, extra) => (c ? MSG[kind]({ name: first(c.name), biz: org.name, me: first(user.name), ...extra }) : null);
+
+  // Money first.
+  const money = can(schema, user.role, 'payments', 'read');
+  const dueMove = (key, c, amount, what, to, since, links) => add({
+    key, kind: 'money', score: 100 + Math.min(60, since) + Math.min(40, amount / 1000),
+    title: `Collect ${rs(amount)}${c ? ` from ${c.name}` : ''}`, why: `${what}${since ? ` · waiting ${since} day${since > 1 ? 's' : ''}` : ''}`,
+    amount, to, contact: contact(c, links), message: say('due', c, { amount: rs(amount), what }),
+  });
+  if (money) {
+    for (const s of await of('sales')) {
+      if (s.status === 'due') dueMove(`sale:${s.id}`, person(s.customerId), s.total, `bill ${s.number}`, `/app/r/sales/${s.id}`, daysSince(s.date), { customerId: s.customerId });
+    }
+    const paid = {};
+    for (const p of await of('payments')) paid[p.orderId] = (paid[p.orderId] || 0) + (p.direction === 'refund' ? -1 : 1) * p.amount;
+    for (const o of await of('orders')) {
+      const balance = (Number(o.amount) || 0) - (paid[o.id] || 0);
+      if (o.status !== 'cancelled' && balance > 0.5 && o.dueDate && o.dueDate <= today) dueMove(`order:${o.id}`, person(o.customerId), balance, o.number || o.title, `/app/r/orders/${o.id}`, daysSince(o.dueDate), { orderId: o.id });
+    }
+    for (const f of await of('fees')) {
+      if (f.status === 'due' && f.due <= today) dueMove(`fee:${f.id}`, person(f.customerId), Number(f.amount), f.title, '/app/x/fees', daysSince(f.due), { customerId: f.customerId });
+    }
+  }
+
+  for (const l of await of('leads')) {
+    if (CLOSED.includes(l.stage) || !l.nextFollowUp || l.nextFollowUp > today) continue;
+    const late = daysSince(l.nextFollowUp);
+    add({
+      key: `lead:${l.id}`, kind: 'sales', score: 70 + (l.priority === 'hot' ? 40 : 0) + Math.min(20, late),
+      title: `Follow up with ${l.name}`, why: [l.interest, late ? `${late} day${late > 1 ? 's' : ''} overdue` : 'due today'].filter(Boolean).join(' · '),
+      amount: Number(l.value) || 0, to: `/app/r/leads/${l.id}`, contact: contact(l, { leadId: l.id }), message: say('follow', l, { what: l.interest || 'your enquiry' }),
+    });
+  }
+  for (const q of await of('quotations')) {
+    if (q.status !== 'sent' || daysSince(q.updatedAt) < 3) continue;
+    const c = person(q.customerId);
+    add({ key: `quote:${q.id}`, kind: 'sales', score: 75, title: `Nudge ${c?.name || 'the client'} on ${q.number}`, why: `Sent ${daysSince(q.updatedAt)} days ago, no answer`, amount: q.total, to: `/app/r/quotations/${q.id}`, contact: contact(c, { customerId: q.customerId }), message: say('follow', c, { what: q.title }) });
+  }
+
+  // Anything dated that belongs to the trade: appointments to confirm, renewals, expiries.
+  for (const [type, def] of Object.entries(schema)) {
+    const field = def.clash && !def.clash.weekly ? def.clash.date : def.alert;
+    if (!field || ['fees', 'batches'].includes(type)) continue;
+    for (const r of await of(type)) {
+      const date = r[field];
+      const horizon = def.clash ? plus(1) : plus(7);
+      if (!date || date > horizon || date < (def.clash ? today : plus(-30)) || FINISHED.includes(r.status) || r.status === 'no-show') continue;
+      const c = person(r.customerId);
+      const name = def.fields[0].type !== 'ref' && r[def.title] ? r[def.title] : c?.name || def.one;
+      const what = def.clash ? `your ${def.one.toLowerCase()}` : def.fields.find((f) => f.name === field).label.toLowerCase();
+      add({
+        key: `${type}:${r.id}:${date}`, kind: 'care', score: 60 + (date <= today ? 25 : 0),
+        title: def.clash ? `Confirm ${name}` : `${def.one}: ${name}`,
+        why: `${def.clash ? `${r[def.clash.start] || ''} ` : `${what} `}${date === today ? 'today' : date === plus(1) ? 'tomorrow' : date}`.trim(),
+        to: `/app/r/${type}/${r.id}`, contact: contact(c, { customerId: r.customerId }), message: say('remind', c, { what, date }),
+      });
+    }
+  }
+
+  const low = (await of('products')).filter((p) => p.reorderLevel > 0 && (Number(p.stock) || 0) <= p.reorderLevel);
+  if (low.length) add({ key: `low:${today}`, kind: 'stock', score: 85, title: `Reorder ${low.length} item${low.length > 1 ? 's' : ''}`, why: low.slice(0, 3).map((p) => p.name).join(', '), to: '/app/x/inventory' });
+  const expiring = (await of('batches')).filter((b) => b.qty > 0 && b.expiry && b.expiry <= plus(30));
+  if (expiring.length) add({ key: `expiry:${today}`, kind: 'stock', score: 82, title: `${expiring.length} batch${expiring.length > 1 ? 'es' : ''} expiring`, why: 'Within 30 days. Sell, return or write off.', to: '/app/r/batches' });
+
+  for (const t of await of('tasks')) {
+    if (t.status !== 'open' || (t.due && t.due > today)) continue;
+    add({ key: `task:${t.id}`, kind: 'work', score: t.priority === 'high' ? 90 : 55, title: t.title, why: t.due && t.due < today ? 'Overdue task' : 'Task for today', to: `/app/r/tasks/${t.id}` });
+  }
+  for (const t of await of('tickets')) {
+    if (t.status === 'resolved' || !t.due || t.due > today) continue;
+    add({ key: `ticket:${t.id}`, kind: 'care', score: 88, title: `Resolve: ${t.subject}`, why: 'Past its resolve-by date', to: `/app/r/tickets/${t.id}`, contact: contact(person(t.customerId), { customerId: t.customerId }) });
+  }
+  for (const c of customers) {
+    if (c.dob?.slice(5) === today.slice(5)) add({ key: `birthday:${c.id}:${today}`, kind: 'care', score: 40, title: `Wish ${c.name}`, why: 'Birthday today', to: `/app/r/customers/${c.id}`, contact: contact(c, { customerId: c.id }), message: say('wish', c, {}) });
+  }
+
+  const states = await db.all('SELECT move_key, state, until FROM moves WHERE org_id = ? AND until >= ?', org.id, today);
+  const hidden = new Set(states.map((s) => s.move_key));
+  const open = moves.filter((m) => !hidden.has(m.key)).sort((a, b) => b.score - a.score);
+  const week = plus(-6);
+  return {
+    items: open.slice(0, 60).map(({ score, ...m }) => m),
+    total: open.length,
+    atStake: Math.round(open.filter((m) => m.kind === 'money').reduce((s, m) => s + m.amount, 0)),
+    doneToday: states.filter((s) => s.state === 'done' && s.until === today).length,
+    collectedWeek: money ? Math.round((await of('payments')).filter((p) => p.date >= week).reduce((s, p) => s + (p.direction === 'refund' ? -1 : 1) * p.amount, 0)) : null,
+  };
+}
+
+export async function movesRoutes(request, env, current) {
+  if (request.method === 'GET') return json(await buildMoves(env.db, current));
+  if (request.method !== 'POST') fail(405, 'Method not allowed');
+  const { key, action } = await readJson(request, 2000);
+  if (typeof key !== 'string' || !key || key.length > 120 || !['done', 'snooze', 'undo'].includes(action)) fail(400, 'Invalid move');
+  const { org, user } = current;
+  if (action === 'undo') await env.db.run('DELETE FROM moves WHERE org_id = ? AND move_key = ?', org.id, key);
+  else {
+    // "Done" hides it for today (it returns tomorrow if still unresolved); "later" hides it for three days.
+    await env.db.run('INSERT INTO moves (org_id, move_key, state, until, user_id) VALUES (?,?,?,?,?) ON CONFLICT(org_id, move_key) DO UPDATE SET state = excluded.state, until = excluded.until, user_id = excluded.user_id',
+      org.id, key, action, action === 'done' ? todayIST() : plus(3), user.id);
+  }
+  return json({ ok: true });
+}

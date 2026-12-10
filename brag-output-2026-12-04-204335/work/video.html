@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="css/site.css">
+<link rel="stylesheet" href="css/admin.css">
+<link rel="stylesheet" href="css/theme.css">
+<script src="data.js"></script>
+<style>
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--cream); }
+  .scene { position: absolute; inset: 0; display: none; overflow: hidden; }
+  .abs { position: absolute; }
+  .serif { font-family: var(--serif); font-weight: 400; letter-spacing: -.015em; line-height: 1.02; }
+
+  .admin.app, .admin.cardbox { min-height: 0; background: none; }
+  /* 1 hook */
+  #s1 { background-color: var(--cream); }
+  #s1 h1 { position: absolute; left: 150px; top: 300px; width: 900px; font-size: 128px; line-height: 1.0; text-wrap: balance; }
+  #s1 .ledger-wrap { position: absolute; left: 1150px; top: 250px; width: 600px; transform-origin: 50% 50%; }
+  #s1 .art-ledger { font-size: 44px; padding: 40px 44px; min-height: 0; gap: 14px; background: repeating-linear-gradient(#fffdf6 0 61px, #d6e3f5 61px 63px); box-shadow: var(--window); border-radius: 8px; }
+  #s1 .art-ledger p { line-height: 63px; border-left-width: 4px; padding-left: 22px; }
+  #s1 .ledger-head { font-family: var(--mono); font-size: 18px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-bottom: 18px; }
+
+  /* 2 & 5 forest */
+  .hero-dark { position: absolute; inset: 0; padding: 0; }
+  .hero-dark .circuit { top: 180px; width: 330px; height: 780px; opacity: .7; }
+  .brand-lockup { display: flex; align-items: center; justify-content: center; gap: 28px; }
+  .brand-lockup svg { width: 104px; height: 104px; }
+  .brand-lockup b { font-family: var(--serif); font-weight: 400; font-size: 120px; color: #fff; letter-spacing: -.02em; line-height: 1; }
+  #s2 .stack { position: absolute; left: 0; right: 0; top: 230px; text-align: center; }
+  #s2 .eyebrow { font-size: 22px; margin: 56px 0 30px; }
+  #s2 .eyebrow span::before, #s2 .eyebrow span::after { width: 48px; }
+  #s2 h1 { font-size: 104px; max-width: 16ch; margin: 0 auto; color: #fff; line-height: 1.04; }
+  #s2 h1 .w { display: inline-block; }
+
+  /* 3 every trade */
+  #s3 { background-color: var(--cream); }
+  #s3 .left { position: absolute; left: 130px; top: 150px; width: 720px; }
+  #s3 .eyebrow { justify-content: flex-start; font-size: 20px; margin-bottom: 30px; }
+  #s3 .eyebrow span::before { width: 0; display: none; }
+  #s3 .eyebrow span::after { width: 48px; }
+  #s3 h2 { font-size: 92px; line-height: 1.0; text-wrap: balance; }
+  .sign { margin-top: 64px; position: relative; height: 318px; perspective: 1400px; }
+  .sign-card { position: absolute; left: 0; top: 0; width: 640px; transform-origin: 50% 0; backface-visibility: hidden; }
+  .awning { height: 46px; border-radius: 8px 8px 0 0; background-size: 64px 46px; }
+  .board { background: #fff; border-radius: 0 0 10px 10px; box-shadow: var(--window); padding: 26px 34px 30px; }
+  .board .name { font-family: var(--mono); font-weight: 500; font-size: 44px; letter-spacing: .12em; color: var(--ink); }
+  .board .trade { font-family: var(--mono); font-size: 17px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-top: 6px; }
+  .board .headline { font-family: var(--serif); font-style: italic; font-size: 40px; line-height: 1.1; margin-top: 16px; color: var(--ink-2); }
+  .pips { display: flex; gap: 10px; margin-top: 34px; }
+  .pips i { width: 34px; height: 6px; border-radius: 3px; background: rgba(16,22,20,.14); }
+  .pips i.on { background: var(--ink); }
+  #s3 .app { position: absolute; left: 920px; top: 112px; width: 800px; transform: scale(1.12); transform-origin: 0 0; }
+  .app-window { background: #f6f7f9; border-radius: 18px; box-shadow: var(--window); padding: 26px 26px 18px; }
+  .app .today-hero h1 { font-family: var(--sans); font-size: 36px; margin: 4px 0 14px; }
+  .app .moves { gap: 10px; }
+  .app .move-body .t { font-weight: 700; font-size: 16px; display: block; }
+  .moves .move { will-change: transform, opacity; }
+
+  /* 4 message */
+  #s4 { background-color: var(--cream); }
+  #s4 .eyebrow { justify-content: flex-start; font-size: 20px; position: absolute; left: 130px; top: 120px; }
+  #s4 .eyebrow span::before { display: none; }
+  #s4 .eyebrow span::after { width: 48px; }
+  #s4 h2 { position: absolute; left: 130px; top: 175px; width: 1660px; font-size: 84px; line-height: 1.02; }
+  #s4 .cardbox { position: absolute; left: 130px; top: 470px; width: 700px; transform: scale(1.3); transform-origin: 0 0; }
+  #s4 .langs { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+  #s4 .langs .filters button { font-size: 16px; padding: 7px 16px; }
+  .cursor { position: absolute; width: 46px; height: 46px; z-index: 10; filter: drop-shadow(0 4px 6px rgba(0,0,0,.25)); }
+  .chat { position: absolute; left: 1090px; top: 420px; width: 700px; border-radius: 18px; overflow: hidden; box-shadow: var(--window); background: #efeae2; }
+  .chat-top { background: #0a3a28; color: #fff; display: flex; align-items: center; gap: 16px; padding: 18px 24px; font-size: 22px; font-weight: 600; }
+  .chat-top i { width: 44px; height: 44px; border-radius: 50%; background: #4ee6a3; color: #052a1c; display: grid; place-items: center; font-style: normal; font-weight: 700; }
+  .chat-top small { display: block; font-size: 15px; font-weight: 400; color: #b9cbc2; }
+  .chat-body { padding: 26px 24px 22px; min-height: 250px; display: flex; flex-direction: column; justify-content: flex-end; }
+  .bubble { align-self: flex-end; max-width: 92%; background: #d9fdd3; border-radius: 12px 12px 2px 12px; padding: 16px 20px; font-size: 25px; line-height: 1.42; color: var(--ink); box-shadow: 0 1px 1px rgba(0,0,0,.08); position: relative; }
+  .bubble .hi { font-family: 'Noto Sans Devanagari', var(--sans); }
+  .bubble .caret { display: inline-block; width: 2px; height: 1.1em; background: var(--ink); vertical-align: -3px; margin-left: 2px; }
+  .chat-input { display: flex; gap: 12px; align-items: center; padding: 0 24px 22px; }
+  .chat-input div { flex: 1; background: #fff; border-radius: 26px; height: 52px; display: flex; align-items: center; padding: 0 20px; color: var(--muted); font-size: 18px; }
+  .chat-input b { width: 52px; height: 52px; border-radius: 50%; background: #1a8f4c; display: grid; place-items: center; color: #fff; }
+  .note { position: absolute; left: 1060px; top: 900px; font-family: var(--mono); font-size: 18px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+
+  /* 5 outro */
+  #s5 .marquee { position: absolute; left: 0; right: 0; white-space: nowrap; font-family: var(--mono); font-size: 30px; letter-spacing: .16em; text-transform: uppercase; color: rgba(255,255,255,.055); }
+  #s5 .vig { position: absolute; inset: 0; background: radial-gradient(42% 40% at 50% 50%, #052a1c 55%, rgba(5,42,28,0) 100%); }
+  #s5 .stack { position: absolute; left: 0; right: 0; top: 270px; text-align: center; }
+  #s5 .tag { font-family: var(--serif); font-style: italic; font-size: 92px; color: var(--mint); margin-top: 34px; line-height: 1.05; }
+  #s5 .offer { font-size: 40px; color: #b9cbc2; margin-top: 30px; }
+  #s5 .btn { font-size: 24px; min-height: 84px; padding: 0 46px; margin-top: 52px; border-radius: 6px; }
+</style>
+</head>
+<body>
+
+<!-- 1 hook -->
+<section class="scene dots" id="s1">
+  <h1 class="serif" id="s1h">Most small businesses run on memory.</h1>
+  <div class="ledger-wrap" id="ledger">
+    <div class="art art-ledger">
+      <div class="ledger-head">Who owes what</div>
+      <p><span>Ravi</span><span>2,450 ?</span></p>
+      <p><span>Neha</span><span>paid?</span></p>
+      <p><span>Imran</span><span>1,800</span></p>
+      <p><span>Sana</span><span>??</span></p>
+    </div>
+  </div>
+</section>
+
+<!-- 2 reveal -->
+<section class="scene" id="s2">
+  <div class="hero-dark">
+    <svg class="circuit left" id="cl" viewBox="0 0 220 520"></svg>
+    <svg class="circuit right" id="cr" viewBox="0 0 220 520"></svg>
+    <div class="stack">
+      <div class="brand-lockup" id="s2logo"></div>
+      <p class="eyebrow light" id="s2eb"><span>CRM, billing and operations for India</span></p>
+      <h1 id="s2h"></h1>
+    </div>
+  </div>
+</section>
+
+<!-- 3 every trade -->
+<section class="scene dots" id="s3">
+  <div class="left">
+    <p class="eyebrow" id="s3eb"><span>Built for 23 kinds of Indian business</span></p>
+    <h2 class="serif" id="s3h">Every trade gets its own morning list.</h2>
+    <div class="sign" id="sign"></div>
+    <div class="pips" id="pips"></div>
+  </div>
+  <div class="app admin" id="s3app">
+    <div class="app-window">
+      <div class="today">
+        <section class="today-hero">
+          <div>
+            <p id="greet"></p>
+            <h1 id="stake"></h1>
+            <div class="hero-chips"><span>See all numbers</span></div>
+          </div>
+          <div class="ring" style="--share:0"><div><b>0</b><small>done today</small></div></div>
+        </section>
+        <div class="today-bar">
+          <div class="filters" id="kinds"></div>
+          <div class="filters"><button aria-pressed="true">EN</button><button>हिं</button></div>
+        </div>
+        <ul class="moves" id="moves"></ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 4 message -->
+<section class="scene dots" id="s4">
+  <p class="eyebrow" id="s4eb"><span>Today’s Moves</span></p>
+  <h2 class="serif" id="s4h">Message already written. English or Hindi. You press send.</h2>
+  <div class="cardbox admin" id="s4card">
+    <div class="langs"><div class="filters"><button id="ben" aria-pressed="true">EN</button><button id="bhi">हिं</button></div></div>
+    <ul class="moves"><li class="move k-money"><div class="move-face">
+      <span class="move-mark"></span>
+      <div class="move-body"><span class="t" style="font-weight:700;font-size:16px">Collect ₹2,450 from Ravi</span><p>Bill waiting 6 days</p></div>
+      <strong class="move-amount">₹2,450</strong>
+      <div class="move-actions" id="s4acts"></div>
+    </div></li></ul>
+  </div>
+  <div class="chat" id="chat">
+    <div class="chat-top"><i>R</i><div>Ravi<small>Message from Meera Store</small></div></div>
+    <div class="chat-body"><div class="bubble" id="bubble"></div></div>
+    <div class="chat-input"><div>Message</div><b id="send"></b></div>
+  </div>
+  <svg class="cursor" id="cursor" viewBox="0 0 24 24"><path d="M4 2l16 10-7 1.5L9.5 21z" fill="#101614" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>
+</section>
+
+<!-- 5 outro -->
+<section class="scene" id="s5">
+  <div class="hero-dark">
+    <div id="marq"></div><div class="vig"></div>
+    <div class="stack">
+      <div class="brand-lockup" id="s5logo"></div>
+      <p class="tag" id="s5tag">Know your next move</p>
+      <p class="offer" id="s5offer">Free for 2 users. No card needed.</p>
+      <span class="btn big" id="s5btn">Start free trial</span>
+    </div>
+  </div>
+</section>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lin = (t, a, b) => clamp((t - a) / (b - a));
+const out = (x) => 1 - Math.pow(1 - x, 3);
+const inout = (x) => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const back = (x) => { const c = 1.5; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+const ein = (t, a, d = .35) => out(lin(t, a, a + d));
+const set = (el, o, x = 0, y = 0, s = 1, extra = '') => { el.style.opacity = o; el.style.transform = `translate(${x}px,${y}px) scale(${s}) ${extra}`; };
+const inr = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
+
+// Icon paths copied from src/site/Icons.jsx and src/app/ui.jsx.
+const P = { check: 'M4 12l5 5L20 6', phone: 'M5 3h4l2 5-3 2a11 11 0 006 6l2-3 5 2v4a2 2 0 01-2 2C10 21 3 14 3 5a2 2 0 012-2z', wa: 'M4 20l1.5-4.5A8.5 8.5 0 1112 20.5a8.5 8.5 0 01-3.8-.9zM9 8c0 4 3 7 7 7l1-2-2.5-1-1 1c-1.5-.5-2.5-1.5-3-3l1-1L10.500 7z', send: 'M4 12l16-8-6 16-2-6z' };
+const I = (n, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${P[n]}"/></svg>`;
+const LOGO = '<svg viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0b7a5f"/><circle cx="32" cy="32" r="16" fill="none" stroke="#fff" stroke-width="6"/><path d="M25 32.5l5 5 10-11" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const actions = (id) => `<span class="mv wa" ${id ? `id="${id}"` : ''}>${I('wa')} WhatsApp</span><span class="mv">${I('phone')} Call</span><span class="mv">${I('check')} Done</span><span class="mv quiet">Later</span>`;
+
+// ---- build static markup ----
+$('s2logo').innerHTML = $('s5logo').innerHTML = LOGO + '<b>Orvanta</b>';
+$('s2h').innerHTML = 'The CRM that tells your team what to do next'.split(' ').map((w) => `<span class="w">${w}</span>`).join(' ');
+for (const side of ['left', 'right']) {
+  const svg = side === 'left' ? $('cl') : $('cr');
+  svg.innerHTML = [40, 90, 140, 190].map((x, i) => `<path d="M${side === 'left' ? 0 : 220} ${80 + i * 90}H${x}V${200 + i * 60}H${side === 'left' ? x + 30 : x - 30}"/><path class="trace" d="M${side === 'left' ? 0 : 220} ${80 + i * 90}H${x}V${200 + i * 60}H${side === 'left' ? x + 30 : x - 30}"/>`).join('')
+    + [40, 90, 140, 190].map((x, i) => `<circle cx="${side === 'left' ? x + 30 : x - 30}" cy="${200 + i * 60}" r="3.5"/>`).join('');
+}
+$('s4acts').innerHTML = actions('wabtn');
+$('send').innerHTML = I('send');
+const ED = window.EDITIONS;
+$('marq').innerHTML = [0, 1, 2, 3, 4, 5, 6].map((r) => `<div class="marquee" style="top:${60 + r * 150}px" data-r="${r}">${[...ED.slice(r * 3), ...ED, ...ED].join('  ·  ')}</div>`).join('');
+
+const TR = window.TRADES;
+const KIND = { money: 'money', sales: 'sales', stock: 'stock', booking: 'care', date: 'care', care: 'care', task: 'work' };
+const KLABEL = { money: 'Money', sales: 'Sales', care: 'People', stock: 'Stock', work: 'Tasks' };
+$('pips').innerHTML = TR.map(() => '<i></i>').join('');
+$('sign').innerHTML = TR.map((c, i) => `<div class="sign-card" data-i="${i}"><div class="awning" style="background-color:${c.color};background-image:repeating-linear-gradient(90deg, rgba(255,255,255,.28) 0 32px, transparent 32px 64px)"></div><div class="board"><div class="name">${c.sign}</div><div class="trade">${c.trade}</div><div class="headline">${c.headline}</div></div></div>`).join('');
+// One pre-built Today list per trade, toggled by time.
+const lists = TR.map((c) => {
+  const ul = document.createElement('div');
+  ul.innerHTML = c.moves.map((m) => `<li class="move k-${KIND[m.kind]}"><div class="move-face"><span class="move-mark"></span><div class="move-body"><span class="t">${m.title}</span><p>${m.why}</p></div>${m.amount > 0 ? `<strong class="move-amount">${inr(m.amount)}</strong>` : ''}<div class="move-actions">${actions()}</div></div></li>`).join('');
+  return [...ul.children];
+});
+lists.flat().forEach((li) => $('moves').appendChild(li));
+const stakeOf = (c) => c.moves.filter((m) => m.kind === 'money').reduce((s, m) => s + m.amount, 0);
+
+const MSG_EN = 'Hi Ravi, a gentle reminder from Meera Store: ₹2,450 is pending for your bill. Could you clear it today? Thank you.';
+const MSG_HI = 'नमस्ते Ravi जी, Meera Store की ओर से एक विनम्र याद: आपके बिल के ₹2,450 बाकी हैं। क्या आज भुगतान हो सकेगा? धन्यवाद।';
+
+// Scene windows [start, end]; wipes start slightly before start.
+const SC = { s1: [0, 3], s2: [3, 7], s3: [7, 15], s4: [15, 19], s5: [19, 22] };
+const W = 0.3; // wipe length, centred on the cut
+function wipe(id, t) {
+  const [a] = SC[id];
+  const p = inout(lin(t, a - W / 2, a + W / 2));
+  const el = $(id);
+  if (p >= 1) { el.style.clipPath = 'none'; return; }
+  if (id === 's2' || id === 's5') el.style.clipPath = `circle(${p * 1150}px at 960px 540px)`;
+  else el.style.clipPath = `inset(${(1 - p) * 100}% 0 0 0)`;
+}
+
+window.render = function (t) {
+  for (const [id, [a, b]] of Object.entries(SC)) {
+    const on = t >= a - W / 2 && t < b + (id === 's5' ? 1 : W / 2);
+    $(id).style.display = on ? 'block' : 'none';
+    $(id).style.zIndex = Object.keys(SC).indexOf(id);
+    if (on && id !== 's1') wipe(id, t);
+  }
+
+  // 1 hook: headline already on at frame 0, ledger rows on beats 1-4.
+  if (t < 3.2) {
+    const ex = lin(t, 2.55, 2.85);
+    set($('s1h'), (0.35 + 0.65 * ein(t, 0, .3)) * (1 - ex), 0, (1 - ein(t, 0, .4)) * 30 - ex * 30);
+    set($('ledger'), ein(t, .1, .4) * (1 - ex), 0, (1 - ein(t, .1, .5)) * 40 - ex * 30, 1, `rotate(${-3 + ein(t, .1, .6) * 1.5}deg)`);
+    [...$('ledger').querySelectorAll('p')].forEach((p, i) => { const k = back(lin(t, .5 + i * .5, .5 + i * .5 + .25)); set(p, clamp(k), (1 - k) * 18, 0); });
+  }
+
+  // 2 reveal
+  if (t > 2.8 && t < 7.3) {
+    const ex = lin(t, 6.6, 6.85);
+    const lg = back(lin(t, 3.0, 3.35));
+    set($('s2logo'), clamp(lg) * (1 - ex), 0, -ex * 24, 0.8 + 0.2 * lg);
+    set($('s2eb'), ein(t, 3.2, .3) * (1 - ex), 0, (1 - ein(t, 3.2, .3)) * 16 - ex * 24);
+    [...$('s2h').children].forEach((w, i) => { const k = ein(t, 3.3 + i * .035, .32); set(w, k * (1 - ex), 0, (1 - k) * 34 - ex * 24); });
+    document.querySelectorAll('#s2 .trace').forEach((p, i) => { p.style.strokeDashoffset = -((t * 58 + i * 52) % 266); });
+  }
+
+  // 3 every trade
+  if (t > 6.8 && t < 15.3) {
+    const ex = lin(t, 14.6, 14.85);
+    const head = ein(t, 7.0, .4);
+    set($('s3eb'), head * (1 - ex), 0, (1 - head) * 20 - ex * 20);
+    set($('s3h'), head * (1 - ex), 0, (1 - head) * 30 - ex * 20);
+    set($('s3app'), ein(t, 7.05, .45) * (1 - ex), 0, (1 - ein(t, 7.05, .5)) * 60 - ex * 20, 1.12);
+    const idx = clamp(Math.floor(t - 7), 0, 7);
+    const local = t - 7 - idx; // 0..1 within this trade
+    // signboard: flip in on each swap
+    [...$('sign').children].forEach((el, i) => {
+      if (i === idx) {
+        const k = idx === 0 ? 1 : out(lin(local, 0, .28));
+        const go = idx < 7 ? inout(lin(local, .87, 1)) : 0; // leave before the next sign arrives
+        el.style.display = 'block'; el.style.opacity = (idx === 0 ? head : clamp(k * 1.4)) * (1 - ex) * (1 - go);
+        el.style.transform = `rotateX(${(1 - k) * -80 + go * 70}deg)`;
+      } else el.style.display = 'none';
+    });
+    $('sign').style.opacity = 1 - ex;
+    [...$('pips').children].forEach((p, i) => p.classList.toggle('on', i === idx));
+    $('pips').style.opacity = head * (1 - ex);
+    const c = TR[idx];
+    const st = stakeOf(c);
+    $('greet').textContent = `Good morning, ${c.person}`;
+    $('stake').innerHTML = st > 0 ? `<em>${inr(st)}</em> is waiting to be collected` : `<em>${c.moves.length}</em> moves to make today`;
+    const leave = idx < 7 ? inout(lin(local, .87, 1)) : 0;
+    const hk = (idx === 0 ? 1 : out(lin(local, 0, .25))) * (1 - leave);
+    set($('greet'), hk, 0, (1 - hk) * 8); set($('stake'), hk, 0, (1 - hk) * 12);
+    const counts = {}; c.moves.forEach((m) => { counts[KIND[m.kind]] = (counts[KIND[m.kind]] || 0) + 1; });
+    $('kinds').innerHTML = `<button aria-pressed="true">Everything <i>${c.moves.length}</i></button>` + Object.keys(KLABEL).filter((k) => counts[k]).map((k) => `<button>${KLABEL[k]} <i>${counts[k]}</i></button>`).join('');
+    lists.forEach((lis, i) => lis.forEach((li, j) => {
+      if (i === idx) {
+        const k = out(lin(local, .02 + j * .07, .3 + j * .07));
+        const k0 = idx === 0 ? ein(t, 7.15 + j * .08, .35) : k;
+        const g = idx < 7 ? inout(lin(local, .86 + j * .03, .95 + j * .03)) : 0;
+        li.style.display = 'block'; set(li, k0 * (1 - g), (1 - k0) * 60 - g * 50, 0);
+      } else li.style.display = 'none';
+    }));
+  }
+
+  // 4 message
+  if (t > 14.8 && t < 19.3) {
+    const ex = lin(t, 18.6, 18.85);
+    const k = ein(t, 15.0, .4);
+    set($('s4eb'), k * (1 - ex), 0, (1 - k) * 20); set($('s4h'), k * (1 - ex), 0, (1 - k) * 30);
+    set($('s4card'), ein(t, 15.05, .4) * (1 - ex), (1 - ein(t, 15.05, .45)) * -60, 0, 1.3);
+    set($('chat'), ein(t, 15.55, .35) * (1 - ex), 0, (1 - ein(t, 15.55, .4)) * 50);
+    $('note') && 0;
+    // cursor: glide to WhatsApp (tap on 15.5), then to the हिं toggle (tap on 17.0)
+    const ctr = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width * .45 - 6, r.top + r.height * .5 - 4]; };
+    const wa = ctr($('wabtn')), hi = ctr($('bhi'));
+    let cx, cy;
+    const g1 = inout(lin(t, 15.05, 15.45)), g2 = inout(lin(t, 16.55, 16.95));
+    cx = 700 + (wa[0] - 700) * g1 + (hi[0] - wa[0]) * g2; cy = 1150 + (wa[1] - 1150) * g1 + (hi[1] - wa[1]) * g2;
+    const press = (a) => 1 - 0.18 * Math.max(0, 1 - Math.abs(t - a) / .08);
+    $('cursor').style.left = cx + 'px'; $('cursor').style.top = cy + 'px';
+    $('cursor').style.opacity = (t < 17.6 ? 1 : 1 - lin(t, 17.6, 17.9)) * (1 - ex);
+    $('cursor').style.transform = `scale(${press(15.5) * press(17.0)})`;
+    $('wabtn').style.transform = `scale(${1 - 0.06 * Math.max(0, 1 - Math.abs(t - 15.5) / .1)})`;
+    const hiOn = t >= 17.0;
+    $('ben').setAttribute('aria-pressed', String(!hiOn)); $('bhi').setAttribute('aria-pressed', String(hiOn));
+    // typing on a 16th grid (0.125s); 7 chars per 16th
+    const chars = Math.floor(clamp((t - 15.625) / .125, 0, 99)) * 7;
+    let html;
+    if (!hiOn) html = MSG_EN.slice(0, chars) + (chars < MSG_EN.length ? '<span class="caret"></span>' : '');
+    else html = `<span class="hi">${MSG_HI}</span>`;
+    $('bubble').innerHTML = html;
+    const fk = hiOn ? out(lin(t, 17.0, 17.25)) : 1;
+    $('bubble').style.opacity = t < 15.62 ? 0 : (hiOn ? 0.2 + 0.8 * fk : 1);
+    $('bubble').style.transform = `translateY(${(1 - fk) * 10}px)`;
+  }
+
+  // 5 outro
+  if (t > 18.8) {
+    const lg = back(lin(t, 19.0, 19.35));
+    set($('s5logo'), clamp(lg), 0, 0, 0.8 + 0.2 * lg);
+    set($('s5tag'), ein(t, 19.3, .35), 0, (1 - ein(t, 19.3, .35)) * 24);
+    set($('s5offer'), ein(t, 19.55, .35), 0, (1 - ein(t, 19.55, .35)) * 20);
+    const bp = 1 + 0.035 * Math.max(0, 1 - Math.abs(t - 20.5) / .15) + 0.035 * Math.max(0, 1 - Math.abs(t - 21.0) / .15);
+    set($('s5btn'), ein(t, 19.75, .35), 0, (1 - ein(t, 19.75, .35)) * 20, bp);
+    document.querySelectorAll('#s5 .marquee').forEach((m) => { const r = +m.dataset.r; m.style.transform = `translateX(${(r % 2 ? -1 : 1) * (t - 19) * 40 - 400}px)`; });
+  }
+};
+window.ready = Promise.all([document.fonts.ready, document.fonts.load('400 40px "Instrument Serif"'), document.fonts.load('italic 40px "Instrument Serif"'), document.fonts.load('600 20px Geist'), document.fonts.load('700 20px Geist'), document.fonts.load('500 20px "Geist Mono"'), document.fonts.load('400 20px "Noto Sans Devanagari"', 'नमस्ते')]).then(() => true);
+render(Number(new URLSearchParams(location.search).get('t') || 0));
+</script>
+</body>
+</html>

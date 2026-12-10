@@ -1,0 +1,345 @@
+// Inventory & suppliers, field sales, attendance and exams.
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { MANAGERS } from '../../shared/schema.js';
+import { api, useAdmin, useLoad, inr, day, today, label, download, toCsv, RESOURCES, can } from './lib';
+import { Badge, State, ContactActions } from './ui';
+import { BarcodeImage } from './Barcode';
+import { Printable, useItems, useAction } from './Specialist';
+
+const post = (path, body) => api(path, { method: 'POST', body });
+const sum = (rows, fn) => rows.reduce((s, r) => s + (Number(fn(r)) || 0), 0);
+const tracked = (p) => p.stock !== undefined && p.stock !== '';
+
+/* ---------- inventory ---------- */
+
+function Labels({ products, onClose }) {
+  const [copies, setCopies] = useState(1);
+  return (
+    <Printable title="Barcode labels" onClose={onClose}>
+      <p className="noprint">Copies of each: <input type="number" min="1" max="40" value={copies} onChange={(e) => setCopies(Math.min(40, Math.max(1, Number(e.target.value) || 1)))} /></p>
+      <div className="labels">
+        {products.flatMap((p) => Array.from({ length: copies }, (_, i) => (
+          <div key={`${p.id}-${i}`}><b>{p.name}</b>{p.price ? <span>{inr(p.price)}</span> : null}<BarcodeImage value={p.barcode} /></div>
+        )))}
+      </div>
+    </Printable>
+  );
+}
+
+export function Inventory() {
+  const { user, toast } = useAdmin();
+  const products = useItems('products');
+  const orders = useItems('purchaseorders');
+  const vendors = useItems('vendors');
+  const money = can(user.role, 'expenses', 'read');
+  const bills = useLoad(money ? 'r/expenses' : null).data?.items || [];
+  const [tab, setTab] = useState('stock');
+  const [count, setCount] = useState({ productId: '', counted: '', note: '' });
+  const [labels, setLabels] = useState(false);
+  const [busy, run] = useAction();
+  const reload = () => { products.reload(); orders.reload(); };
+  const stocked = products.items.filter(tracked);
+  const low = stocked.filter((p) => p.reorderLevel > 0 && p.stock <= p.reorderLevel);
+  const vendorName = (id) => vendors.items.find((v) => v.id === id)?.name || 'No supplier';
+  const owed = Object.entries(bills.reduce((m, e) => {
+    const due = (e.amount || 0) - (e.paidAmount || 0);
+    return e.vendorId && due > 0 ? { ...m, [e.vendorId]: (m[e.vendorId] || 0) + due } : m;
+  }, {}));
+  const open = orders.items.filter((o) => ['draft', 'ordered'].includes(o.status));
+  const report = () => download(`stock-${today()}.csv`, toCsv(stocked.map((p) => ({ ...p, value: (p.stock || 0) * (p.cost || 0), supplier: vendorName(p.vendorId) })),
+    ['name', 'barcode', 'stock', 'unit', 'cost', 'price', 'value', 'reorderLevel', 'supplier'].map((name) => ({ name, label: label(name) }))));
+  return (
+    <>
+      <div className="page-head"><h1>Inventory</h1>
+        <div className="head-actions">
+          <Link className="b" to="/app/x/stock">Receive stock</Link>
+          <Link className="b" to="/app/r/vendors">Suppliers</Link>
+          <Link className="b primary" to="/app/r/purchaseorders/new">New purchase order</Link>
+        </div>
+      </div>
+      <div className="stats">
+        <div><small>Items tracked</small><b>{stocked.length}</b></div>
+        <div><small>Stock value at cost</small><b>{inr(sum(stocked, (p) => p.stock * (p.cost || 0)))}</b></div>
+        <div><small>Value at selling price</small><b>{inr(sum(stocked, (p) => p.stock * (p.price || 0)))}</b></div>
+        <div><small>Need reordering</small><b>{low.length}</b></div>
+      </div>
+      <div className="seg">{['stock', 'orders', 'suppliers'].map((t) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{label(t)}</button>)}</div>
+      <State loading={products.loading || orders.loading} error={products.error} onRetry={reload}>
+        {tab === 'stock' && (
+          <div className="cols">
+            <section className="card">
+              <h2>Running low <span className="count">{low.length}</span></h2>
+              <ul className="mini">{low.map((p) => <li key={p.id}><Link to={`/app/r/products/${p.id}`}>{p.name}</Link><span>{p.stock} left · {vendorName(p.vendorId)}</span></li>)}{!low.length && <li className="muted">Nothing is running low. Set a reorder level on each item.</li>}</ul>
+              {low.length > 0 && <button className="b primary" disabled={busy} onClick={() => run(async () => { const r = await post('x/reorder', {}); reload(); toast(r.orders ? `${r.orders} draft order(s) created` : 'Already on order, or no supplier set', !r.orders); if (r.withoutSupplier.length) toast(`Set a supplier for: ${r.withoutSupplier.join(', ')}`, true); })}>Draft purchase orders</button>}
+              <div className="head-actions spaced">
+                <button className="b" disabled={busy} onClick={() => run(async () => { const r = await post('x/barcodes', {}); products.reload(); toast(r.assigned ? `${r.assigned} barcodes created` : 'Every item already has one'); })}>Create missing barcodes</button>
+                <button className="b" disabled={!stocked.some((p) => p.barcode)} onClick={() => setLabels(true)}>Print labels</button>
+                <button className="b ghost" onClick={report}>Stock report (CSV)</button>
+              </div>
+            </section>
+            <form className="card" onSubmit={(e) => { e.preventDefault(); run(async () => { await post('x/stock-count', count); setCount({ productId: '', counted: '', note: '' }); products.reload(); }, 'Stock corrected'); }}>
+              <h2>Stock count correction</h2>
+              <label>Item<select required value={count.productId} onChange={(e) => setCount({ ...count, productId: e.target.value })}><option value="">Choose…</option>{products.items.map((p) => <option key={p.id} value={p.id}>{p.name} (system: {p.stock || 0})</option>)}</select></label>
+              <label>Counted quantity<input type="number" required min="0" step="any" value={count.counted} onChange={(e) => setCount({ ...count, counted: e.target.value })} /></label>
+              <label>Reason<input required placeholder="Monthly count, damage…" value={count.note} onChange={(e) => setCount({ ...count, note: e.target.value })} /></label>
+              <button className="b primary" disabled={busy}>Correct stock</button>
+            </form>
+          </div>
+        )}
+        {tab === 'orders' && (
+          <section className="card">
+            <h2>Open purchase orders</h2>
+            <ul className="mini">{open.map((o) => (
+              <li key={o.id}>
+                <Link to={`/app/r/purchaseorders/${o.id}`}>{o.number} · {vendorName(o.vendorId)} <Badge v={o.status} /></Link>
+                <span>{inr(sum(o.items || [], (i) => i.qty * i.cost))}
+                  <button className="b" disabled={busy} onClick={() => run(async () => { await post('x/po-receive', { id: o.id }); reload(); }, 'Goods received; supplier bill recorded')}>Receive</button></span>
+              </li>
+            ))}{!open.length && <li className="muted">No open orders.</li>}</ul>
+            <Link to="/app/r/purchaseorders">All purchase orders</Link>
+          </section>
+        )}
+        {tab === 'suppliers' && (
+          <section className="card">
+            <h2>What you owe suppliers</h2>
+            {!money ? <p className="muted">Your role cannot see money.</p> : (
+              <ul className="mini">{owed.map(([id, due]) => {
+                const v = vendors.items.find((x) => x.id === id);
+                return <li key={id}><Link to={`/app/r/vendors/${id}`}>{v?.name}</Link><span><b>{inr(due)}</b> {v && <ContactActions compact contact={v} />}</span></li>;
+              })}{!owed.length && <li className="muted">Nothing outstanding.</li>}</ul>
+            )}
+          </section>
+        )}
+      </State>
+      {labels && <Labels products={stocked.filter((p) => p.barcode)} onClose={() => setLabels(false)} />}
+    </>
+  );
+}
+
+/* ---------- field sales ---------- */
+
+const locate = () => new Promise((resolve) => {
+  if (!navigator.geolocation) return resolve(null);
+  navigator.geolocation.getCurrentPosition((p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }), () => resolve(null), { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+});
+const mapUrl = (v) => `https://www.google.com/maps?q=${v.lat},${v.lng}`;
+const OUTCOMES = ['Order taken', 'Payment collected', 'Follow-up needed', 'Not interested', 'Shop closed'];
+
+export function Field() {
+  const { user, users, toast } = useAdmin();
+  const customers = useItems('customers');
+  const visits = useItems('checkins');
+  const targets = useItems('targets');
+  const [tab, setTab] = useState('today');
+  const [area, setArea] = useState('');
+  const [at, setAt] = useState('');
+  const [form, setForm] = useState({});
+  const [busy, run] = useAction();
+  const manager = MANAGERS.includes(user.role);
+  const done = new Set(visits.items.filter((v) => v.date === today() && v.userId === user.id).map((v) => v.customerId));
+  const areas = [...new Set(customers.items.map((c) => c.area).filter(Boolean))].sort();
+  const plan = customers.items
+    .filter((c) => (area ? c.area === area : c.nextVisit && c.nextVisit <= today()) && !done.has(c.id))
+    .sort((a, b) => (a.nextVisit || '9999').localeCompare(b.nextVisit || '9999'));
+  const month = today().slice(0, 7);
+  const nameOf = (id) => customers.items.find((c) => c.id === id)?.name || 'Unknown';
+  const team = users.filter((u) => u.active && (manager || u.id === user.id)).map((u) => {
+    const mine = visits.items.filter((v) => v.userId === u.id && v.date?.startsWith(month));
+    const target = targets.items.find((t) => t.userId === u.id && t.month === month);
+    return { ...u, visits: mine.length, today: mine.filter((v) => v.date === today()).length, value: sum(mine, (v) => v.orderValue), target };
+  });
+
+  const submit = (e) => {
+    e.preventDefault();
+    run(async () => {
+      // Location is read only at the moment of check-in, never in the background.
+      const where = await locate();
+      await post('x/checkin', { ...form, customerId: at, ...where });
+      setAt(''); setForm({}); visits.reload(); customers.reload();
+      toast(where ? 'Checked in with location' : 'Checked in. Location was not available.', !where);
+    });
+  };
+
+  return (
+    <>
+      <div className="page-head"><h1>Field sales</h1><div className="head-actions"><Link className="b" to="/app/r/customers/new">New {RESOURCES.customers.one.toLowerCase()}</Link>{manager && <Link className="b primary" to={`/app/r/targets/new?month=${month}`}>Set target</Link>}</div></div>
+      <div className="seg">{['today', 'visits', 'performance'].map((t) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{label(t)}</button>)}</div>
+      <State loading={customers.loading || visits.loading} error={visits.error} onRetry={visits.reload}>
+        {tab === 'today' && (
+          <>
+            <div className="toolbar">
+              <select aria-label="Beat" value={area} onChange={(e) => setArea(e.target.value)}><option value="">Due today</option>{areas.map((a) => <option key={a} value={a}>Beat: {a}</option>)}</select>
+              <select aria-label="Check in elsewhere" value="" onChange={(e) => setAt(e.target.value)}><option value="">Check in to anyone…</option>{customers.items.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+              <span>{done.size} visited today</span>
+            </div>
+            {at && (
+              <form className="card" onSubmit={submit}>
+                <h2>Check in: {nameOf(at)}</h2>
+                <label>What happened?<select required value={form.outcome || ''} onChange={(e) => setForm({ ...form, outcome: e.target.value })}><option value="">Choose…</option>{OUTCOMES.map((o) => <option key={o}>{o}</option>)}</select></label>
+                <label>Order value (₹)<input type="number" min="0" value={form.orderValue || ''} onChange={(e) => setForm({ ...form, orderValue: e.target.value })} /></label>
+                <label>Next visit<input type="date" min={today()} value={form.nextVisit || ''} onChange={(e) => setForm({ ...form, nextVisit: e.target.value })} /></label>
+                <label>Note<textarea rows="2" value={form.note || ''} onChange={(e) => setForm({ ...form, note: e.target.value })} /></label>
+                <div className="save-bar"><button className="b primary" disabled={busy}>{busy ? 'Saving…' : 'Check in here'}</button><button type="button" className="b ghost" onClick={() => setAt('')}>Cancel</button></div>
+              </form>
+            )}
+            <ul className="mini card">
+              {plan.map((c) => (
+                <li key={c.id}>
+                  <span><Link to={`/app/r/customers/${c.id}`}>{c.name}</Link><br /><small>{[c.area, c.city, c.nextVisit && `due ${day(c.nextVisit)}`].filter(Boolean).join(' · ')}</small></span>
+                  <span><ContactActions compact contact={c} links={{ customerId: c.id }} />
+                    {(c.address || c.city) && <a className="b ghost" target="_blank" rel="noopener noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent([c.name, c.address, c.city].filter(Boolean).join(', '))}`}>Directions</a>}
+                    <button className="b primary" onClick={() => { setAt(c.id); setForm({}); window.scrollTo(0, 0); }}>Check in</button></span>
+                </li>
+              ))}
+              {!plan.length && <li className="muted">No visits waiting. Choose a beat, or set “Next visit” on your {RESOURCES.customers.label.toLowerCase()}.</li>}
+            </ul>
+          </>
+        )}
+        {tab === 'visits' && (
+          <ul className="mini card">
+            {visits.items.filter((v) => manager || v.userId === user.id).slice(0, 100).map((v) => (
+              <li key={v.id}>
+                <span><b>{nameOf(v.customerId)}</b> · {v.outcome}<br /><small>{v.person} · {day(v.date)} {v.time}{v.note ? ` · ${v.note}` : ''}</small></span>
+                <span>{v.orderValue > 0 && inr(v.orderValue)} {v.lat ? <a className="b ghost" target="_blank" rel="noopener noreferrer" href={mapUrl(v)}>Map ±{v.accuracy} m</a> : <small className="late">no location</small>}</span>
+              </li>
+            ))}
+            {!visits.items.length && <li className="muted">No visits yet.</li>}
+          </ul>
+        )}
+        {tab === 'performance' && (
+          <>
+            {team.map((u) => (
+              <section key={u.id} className="card">
+                <h2>{u.name}</h2>
+                <p>{u.today} visits today · {u.visits} this month{u.target?.visits ? ` of ${u.target.visits}` : ''}</p>
+                <p><b>{inr(u.value)}</b> ordered this month{u.target ? ` of ${inr(u.target.amount)} (${Math.round((u.value / (u.target.amount || 1)) * 100)}%)` : ' · no target set'}</p>
+                {u.target && <progress max={u.target.amount || 1} value={u.value} />}
+              </section>
+            ))}
+            <p className="muted">Phone location can be inaccurate or faked. Treat it as a record, not proof.</p>
+          </>
+        )}
+      </State>
+    </>
+  );
+}
+
+/* ---------- attendance ---------- */
+
+const classes = (people) => [...new Set(people.map((p) => p.batch).filter(Boolean))].sort();
+
+export function Attendance() {
+  const { org } = useAdmin();
+  const people = useItems('customers');
+  const entries = useItems('attendance');
+  const [date, setDate] = useState(today());
+  const [batch, setBatch] = useState('');
+  const [marks, setMarks] = useState({});
+  const [busy, run] = useAction();
+  const roll = people.items.filter((p) => !batch || p.batch === batch).sort((a, b) => String(a.rollNo || a.name).localeCompare(String(b.rollNo || b.name), undefined, { numeric: true }));
+  const saved = Object.fromEntries(entries.items.filter((e) => e.date === date).map((e) => [e.customerId, e.status]));
+  const status = (id) => marks[id] || saved[id] || 'present';
+  const absent = roll.filter((p) => saved[p.id] === 'absent');
+  return (
+    <>
+      <div className="page-head"><h1>Attendance</h1><Link className="b ghost" to="/app/r/attendance">History</Link></div>
+      <div className="toolbar">
+        <input type="date" aria-label="Date" max={today()} value={date} onChange={(e) => { setDate(e.target.value); setMarks({}); }} />
+        <select aria-label="Class" value={batch} onChange={(e) => { setBatch(e.target.value); setMarks({}); }}><option value="">All classes</option>{classes(people.items).map((c) => <option key={c} value={c}>{c}</option>)}</select>
+        <span>{roll.filter((p) => status(p.id) === 'present').length} of {roll.length} present</span>
+      </div>
+      <State loading={people.loading || entries.loading} error={people.error} onRetry={people.reload}>
+        <ul className="mini card">
+          {roll.map((p) => (
+            <li key={p.id}>
+              <span>{p.rollNo ? `${p.rollNo}. ` : ''}{p.name} <small>{!batch && p.batch}</small></span>
+              <span className="seg">{['present', 'absent', 'late', 'leave'].map((s) => <button key={s} className={status(p.id) === s ? 'on' : ''} onClick={() => setMarks({ ...marks, [p.id]: s })}>{label(s)}</button>)}</span>
+            </li>
+          ))}
+          {!roll.length && <li className="muted">Add or <Link to="/app/x/import">import</Link> students first.</li>}
+        </ul>
+        <button className="b primary block" disabled={busy || !roll.length} onClick={() => run(async () => { await post('x/attendance', { date, marks: Object.fromEntries(roll.map((p) => [p.id, status(p.id)])) }); setMarks({}); entries.reload(); }, 'Attendance saved')}>Save attendance</button>
+        {absent.length > 0 && (
+          <section className="card">
+            <h2>Absent <span className="count">{absent.length}</span></h2>
+            <ul className="mini">{absent.map((p) => {
+              const phone = String(p.guardianPhone || p.phone || '').replace(/\D/g, '');
+              const message = `${p.name} was marked absent on ${day(date)}. From ${org.name}`;
+              return <li key={p.id}><span>{p.name}</span>{phone && <a className="b" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${phone.length === 10 ? `91${phone}` : phone}?text=${encodeURIComponent(message)}`}>Tell parent</a>}</li>;
+            })}</ul>
+          </section>
+        )}
+      </State>
+    </>
+  );
+}
+
+/* ---------- exams and report cards ---------- */
+
+function ReportCards({ students, exams, marks, onClose }) {
+  const { org } = useAdmin();
+  return (
+    <Printable title="Report cards" onClose={onClose}>
+      {students.map((s) => (
+        <section key={s.id} className="report-card">
+          <header><h2>{org.company.legalName || org.name}</h2><p>{org.company.address}</p></header>
+          <p><b>{s.name}</b>{s.rollNo ? ` · Roll ${s.rollNo}` : ''}{s.batch ? ` · ${s.batch}` : ''}</p>
+          {exams.map((exam) => {
+            const mine = marks.filter((m) => m.examId === exam.id && m.customerId === s.id);
+            if (!mine.length) return null;
+            const total = sum(mine, (m) => m.score);
+            const max = (Number(exam.maxMarks) || 100) * mine.length;
+            const pass = mine.every((m) => m.score >= (Number(exam.passMarks) || 0));
+            return (
+              <div key={exam.id}>
+                <h3>{exam.name}</h3>
+                <table><thead><tr><th>Subject</th><th>Marks</th><th>Out of</th></tr></thead>
+                  <tbody>{mine.map((m) => <tr key={m.id}><td>{m.subject}</td><td>{m.score}</td><td>{exam.maxMarks || 100}</td></tr>)}</tbody></table>
+                <p className="r"><b>{total} / {max} · {Math.round((total / max) * 1000) / 10}% · {pass ? 'Pass' : 'Needs improvement'}</b></p>
+              </div>
+            );
+          })}
+          <p className="sign">Class teacher · Principal</p>
+        </section>
+      ))}
+    </Printable>
+  );
+}
+
+export function Exams() {
+  const people = useItems('customers');
+  const exams = useItems('exams');
+  const marks = useItems('marks');
+  const [examId, setExam] = useState('');
+  const [batch, setBatch] = useState('');
+  const [subject, setSubject] = useState('');
+  const [scores, setScores] = useState({});
+  const [print, setPrint] = useState(false);
+  const [busy, run] = useAction();
+  const exam = exams.items.find((e) => e.id === examId);
+  const group = batch || exam?.batch || '';
+  const roll = people.items.filter((p) => !group || p.batch === group).sort((a, b) => String(a.rollNo || a.name).localeCompare(String(b.rollNo || b.name), undefined, { numeric: true }));
+  const saved = Object.fromEntries(marks.items.filter((m) => m.examId === examId && m.subject === subject).map((m) => [m.customerId, m.score]));
+  const choose = (setter) => (e) => { setter(e.target.value); setScores({}); };
+  return (
+    <>
+      <div className="page-head"><h1>Marks & report cards</h1><div className="head-actions"><Link className="b" to="/app/r/exams/new">New exam</Link><button className="b" disabled={!marks.items.length} onClick={() => setPrint(true)}>Print report cards</button></div></div>
+      <div className="toolbar">
+        <select aria-label="Exam" value={examId} onChange={(e) => { choose(setExam)(e); setSubject(''); }}><option value="">Choose exam…</option>{exams.items.map((e) => <option key={e.id} value={e.id}>{e.name}{e.batch ? ` · ${e.batch}` : ''}</option>)}</select>
+        <select aria-label="Class" value={batch} onChange={choose(setBatch)}><option value="">{exam?.batch || 'All classes'}</option>{classes(people.items).map((c) => <option key={c} value={c}>{c}</option>)}</select>
+        {exam && <><input list="subjects" aria-label="Subject" placeholder="Subject" value={subject} onChange={choose(setSubject)} /><datalist id="subjects">{(exam.subjects || []).map((s) => <option key={s} value={s} />)}</datalist></>}
+      </div>
+      <State loading={people.loading || exams.loading || marks.loading} error={marks.error} onRetry={marks.reload}>
+        {exam && subject ? (
+          <form className="card" onSubmit={(e) => { e.preventDefault(); run(async () => { await post('x/marks', { examId, subject, scores }); setScores({}); marks.reload(); }, 'Marks saved'); }}>
+            <h2>{subject} · out of {exam.maxMarks || 100}</h2>
+            <ul className="mini">{roll.map((p) => <li key={p.id}><span>{p.rollNo ? `${p.rollNo}. ` : ''}{p.name}</span><input type="number" className="score" min="0" max={exam.maxMarks || 100} step="any" aria-label={`Marks for ${p.name}`} value={scores[p.id] ?? saved[p.id] ?? ''} onChange={(e) => setScores({ ...scores, [p.id]: e.target.value })} /></li>)}</ul>
+            <button className="b primary" disabled={busy || !Object.keys(scores).length}>Save marks</button>
+          </form>
+        ) : <p className="empty">Choose an exam and a subject to enter marks.</p>}
+      </State>
+      {print && <ReportCards students={roll.filter((p) => marks.items.some((m) => m.customerId === p.id && (!examId || m.examId === examId)))} exams={examId ? [exam] : exams.items} marks={marks.items} onClose={() => setPrint(false)} />}
+    </>
+  );
+}

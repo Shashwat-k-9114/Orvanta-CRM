@@ -1,0 +1,93 @@
+// Specialist tools layered on the industry packs: which screens each gets, and the extra data behind them.
+const items = (name, label, columns) => ({ name, label, type: 'items', columns: columns.map(([key, l, type = 'text']) => ({ key, label: l, type })) });
+const charges = items('charges', 'Extra charges', [['desc', 'Description'], ['qty', 'Qty', 'number'], ['price', 'Rate', 'number']]);
+const mod = (key, label, one, fields, o = {}) => ({ key, label, one, fields, ...o });
+
+const rooms = mod('rooms', 'Rooms', 'Room', ['name:t* Room number', 'kind Room type', 'rate:m Nightly rate', 'floor'], { icon: 'home', write: 'ops' });
+const beds = mod('beds', 'Beds', 'Bed', ['name:t* Bed number', 'ward', 'rate:m Rate per day', 'status:free|occupied|cleaning|blocked=free'], { board: 'status', icon: 'home', write: 'ops' });
+const batches = mod('batches', 'Batches & expiry', 'Batch', ['batchNo:t* Batch number', 'productId:>products Item', 'qty:n Quantity', 'expiry:d'], { managed: true, alert: 'expiry', icon: 'clock' });
+const purchases = mod('purchases', 'Goods received', 'Receipt note', ['number', 'date:d', 'vendorId:>vendors Supplier', 'total:m Cost value', items('lines', 'Items', [['desc', 'Item'], ['qty', 'Qty', 'number'], ['cost', 'Unit cost', 'number'], ['batchNo', 'Batch'], ['expiry', 'Expiry']])], { managed: true, number: 'GR', icon: 'truck' });
+const fees = mod('fees', 'Fees & dues', 'Fee', ['title:t*', 'customerId:>customers*', 'amount:m*', 'due:d*', 'status:due|paid=due'], { alert: 'due', board: 'status', icon: 'rupee' });
+const tabs = mod('tabs', 'Table orders', 'Table order', ['table:t*', 'status:open|billed|cancelled=open', items('lines', 'Items', [['name', 'Item'], ['qty', 'Qty', 'number'], ['price', 'Rate', 'number'], ['state', 'Kitchen']])], { managed: true, icon: 'file' });
+const tables = mod('tables', 'Tables', 'Table', ['name:t* Table name', 'seats:n', 'area'], { icon: 'home', write: 'ops' });
+const boms = mod('boms', 'Bills of materials', 'Bill of materials', ['title:t* Name', 'productId:>products* Makes', items('components', 'Materials per unit', [['productId', 'Material', 'product'], ['qty', 'Qty per unit', 'number']])], { icon: 'file', write: 'ops' });
+
+const col = (key, label, type = 'text') => ({ key, label, type });
+const purchaseorders = mod('purchaseorders', 'Purchase orders', 'Purchase order', ['number', 'vendorId:>vendors* Supplier', 'date:d', 'expected:d Expected by', 'status:draft|ordered|received|cancelled=draft', { name: 'items', label: 'Items', type: 'items', columns: [col('productId', 'Item', 'product'), col('qty', 'Qty', 'number'), col('cost', 'Unit cost', 'number')] }, 'notes:ta'], { number: 'PO', board: 'status', icon: 'quote', write: 'ops' });
+const adjustments = mod('adjustments', 'Stock counts', 'Stock count', ['note:t Reason', 'productId:>products Item', 'before:n System had', 'counted:n Counted', 'date:d'], { managed: true, icon: 'check' });
+const checkins = mod('checkins', 'Field visits log', 'Field visit', ['person:t Staff member', 'userId:u Account', 'customerId:>customers Visited', 'date:d', 'time', 'outcome', 'orderValue:m Order value', 'lat Latitude', 'lng Longitude', 'accuracy:n GPS accuracy (m)', 'note:ta'], { managed: true, icon: 'map' });
+const targets = mod('targets', 'Sales targets', 'Target', ['month:t* Month (YYYY-MM)', 'userId:u Staff member', 'amount:m* Order target', 'visits:n Visit target'], { icon: 'chart', write: 'ops' });
+
+const school = [
+  mod('staff', 'Teachers & staff', 'Staff member', ['name:t*', 'role:teacher|admin|support|driver=teacher', 'subject', 'phone:p', 'email:e', 'joined:d', 'salary:m Monthly salary'], { icon: 'users', write: 'ops' }),
+  mod('timetable', 'Timetable', 'Period', ['subject:t*', 'batch:t* Class / batch', 'teacher:t*', 'weekday:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday=Monday', 'start:tm*', 'end:tm*', 'room'], { clash: { by: 'teacher', date: 'weekday', start: 'start', end: 'end', weekly: true }, board: 'weekday', icon: 'calendar' }),
+  mod('exams', 'Exams', 'Exam', ['name:t*', 'batch:t Class / batch', 'date:d', 'maxMarks:n=100 Maximum marks', 'passMarks:n=35 Pass marks', 'subjects:l Subjects'], { icon: 'quote', write: 'ops' }),
+  mod('marks', 'Marks', 'Mark', ['subject:t', 'examId:>exams Exam', 'customerId:>customers Student', 'score:n'], { managed: true, icon: 'check' }),
+  mod('books', 'Library books', 'Book', ['title:t*', 'author', 'isbn ISBN / barcode', 'copies:n=1', 'shelf'], { icon: 'file', write: 'ops' }),
+  mod('loans', 'Library issues', 'Issue', ['note:t Note', 'bookId:>books* Book', 'customerId:>customers* Student', 'issued:d*', 'due:d*', 'status:out|returned=out'], { alert: 'due', board: 'status', icon: 'clock', write: 'ops' }),
+  mod('routes', 'Transport routes', 'Route', ['name:t*', 'vehicle', 'driver', 'driverPhone:p Driver phone', 'fee:m Monthly fee', 'stops:l'], { icon: 'truck', write: 'ops' }),
+];
+
+const STOCK = ['counter', 'stock'];
+export const SPECIALIST = {
+  general: { apps: ['counter'] },
+  retail: { apps: STOCK, modules: [batches, purchases], extend: { products: ['gstRate:n GST %'] } },
+  restaurant: { apps: ['kitchen', ...STOCK], modules: [tables, tabs, purchases] },
+  clinic: { apps: STOCK, modules: [batches, purchases] },
+  hospital: { apps: STOCK, modules: [beds, batches, purchases], extend: { admissions: ['bedId:>beds Bed (from bed list)', charges] } },
+  hotel: { modules: [rooms], extend: { stays: ['roomId:>rooms Room (from room list)', charges] } },
+  msme: { apps: STOCK, modules: [batches, purchases] },
+  manufacturing: { apps: ['production', 'stock'], modules: [boms, batches, purchases], extend: { workorders: ['productId:>products Finished item', 'produced:n Produced so far'] } },
+  salon: { apps: STOCK, modules: [purchases] },
+  fitness: { apps: ['counter', 'fees'], modules: [fees] },
+  education: { apps: ['fees'], modules: [fees] },
+  automotive: { apps: STOCK, modules: [purchases], extend: { orders: [charges] } },
+  construction: { apps: ['stock'], modules: [purchases] },
+};
+
+// Inventory and field sales apply to many trades, so they are listed once here.
+const WITH_INVENTORY = ['general', 'retail', 'restaurant', 'clinic', 'hospital', 'hotel', 'msme', 'manufacturing', 'salon', 'fitness', 'automotive', 'construction', 'education', 'college', 'fieldsales'];
+const WITH_FIELD = ['general', 'msme', 'manufacturing', 'startup', 'realestate', 'construction', 'retail', 'fieldsales'];
+const unique = (list) => [...new Set(list)];
+
+SPECIALIST.education = { apps: ['attendance', 'exams', 'fees'], modules: [fees, ...school], extend: { customers: ['rollNo Roll number', 'routeId:>routes Transport route'] } };
+SPECIALIST.college = SPECIALIST.education;
+SPECIALIST.fieldsales = { apps: ['field'] };
+
+for (const slug of WITH_INVENTORY) {
+  const s = (SPECIALIST[slug] ||= {});
+  s.apps = [...new Set([...(s.apps || []), 'inventory', 'stock'])];
+  const have = new Set((s.modules || []).map((m) => m.key));
+  s.modules = [...(s.modules || []), ...[purchases, purchaseorders, adjustments].filter((m) => !have.has(m.key))];
+}
+for (const slug of WITH_FIELD) {
+  const s = (SPECIALIST[slug] ||= {});
+  s.apps = unique([...(s.apps || []), 'field']);
+  s.modules = [...(s.modules || []), checkins, targets];
+  s.extend = { ...s.extend, customers: [...(s.extend?.customers || []), 'area Beat / area', 'nextVisit:d Next visit'] };
+}
+
+export const APPS = {
+  inventory: { label: 'Inventory', icon: 'case', roles: ['owner', 'manager', 'operations', 'accounts'], pitch: 'Stock value, reorder suggestions that raise purchase orders by supplier, receiving, stock counts, barcode labels and what you owe suppliers.' },
+  field: { label: 'Field sales', icon: 'map', roles: ['owner', 'manager', 'sales', 'operations'], pitch: 'Daily visit plan, check-in with phone location, orders taken on the spot and targets against actuals.' },
+  attendance: { label: 'Mark attendance', icon: 'check', roles: ['owner', 'manager', 'sales', 'operations'], pitch: 'Mark a whole class in a few taps and message the parents of absentees.' },
+  exams: { label: 'Marks & report cards', icon: 'quote', roles: ['owner', 'manager', 'operations', 'sales'], pitch: 'Enter marks by class and subject and print report cards.' },
+  counter: { label: 'Billing counter', icon: 'receipt', roles: ['owner', 'manager', 'sales', 'operations', 'accounts'], pitch: 'Bill at the counter with barcode entry, UPI QR and receipt printing; stock reduces as you sell.' },
+  kitchen: { label: 'Tables & kitchen', icon: 'case', roles: ['owner', 'manager', 'sales', 'operations'], pitch: 'Take table orders, send them to the kitchen screen and bill the table.' },
+  stock: { label: 'Receive stock', icon: 'truck', roles: ['owner', 'manager', 'operations'], pitch: 'Record goods received with batch numbers and expiry; the oldest unexpired batch is sold first.' },
+  production: { label: 'Production', icon: 'gear', roles: ['owner', 'manager', 'operations'], pitch: 'Bills of materials, shortage checks and automatic material consumption when you record output.' },
+  fees: { label: 'Collect fees', icon: 'rupee', roles: ['owner', 'manager', 'sales', 'accounts'], pitch: 'Raise fees for every student or member at once, collect and print receipts.' },
+};
+
+/** Records that can be billed and closed: nights or days at the rate, plus extra charges. */
+export const FOLIOS = {
+  hotel: { type: 'stays', from: 'checkIn', unit: 'night', room: ['roomId', 'rooms'], done: { status: 'checked-out' }, action: 'Bill & check out' },
+  hospital: { type: 'admissions', from: 'admitted', unit: 'day', room: ['bedId', 'beds'], done: { status: 'discharged' }, action: 'Bill & discharge' },
+  automotive: { type: 'orders', done: { status: 'delivered' }, action: 'Bill job' },
+};
+
+export const BOOKING_HIGHLIGHTS = {
+  clinic: 'Doctor day view and printable prescriptions', hospital: 'Bed board, day-wise bed charges and one-click discharge bill',
+  hotel: 'Room calendar, folio billing at check-out and automatic housekeeping', salon: 'Stylist day view with no double booking',
+  restaurant: 'Table reservations by day', fitness: 'Class timetable by trainer',
+};

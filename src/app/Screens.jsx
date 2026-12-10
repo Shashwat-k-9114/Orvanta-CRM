@@ -1,0 +1,389 @@
+// Dashboard, team, settings, plan & billing, and our own platform console.
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ROLES, MANAGERS } from '../../shared/schema.js';
+import { INDUSTRIES } from '../../shared/industries.js';
+import { quotePrice, money, FEATURE_LABELS } from '../../shared/pricing.js';
+import { api, useAdmin, useLoad, inr, day, label, RESOURCES } from './lib';
+import { State, Badge, Sheet, ContactActions } from './ui';
+import UpiQr from '../UpiQr';
+
+const Panel = ({ title, items, empty, children }) => (
+  <section className="card">
+    <h2>{title} <span className="count">{items.length}</span></h2>
+    <ul className="mini">{items.length ? items.map(children) : <li className="muted">{empty}</li>}</ul>
+  </section>
+);
+
+function Bars({ rows }) {
+  const max = Math.max(1, ...rows.flatMap((r) => [r.booked, r.collected]));
+  const month = (m) => new Date(`${m}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short' });
+  return (
+    <section className="card">
+      <h2>Last six months</h2>
+      <div className="legend"><span className="k booked">Booked</span><span className="k collected">Collected</span></div>
+      <div className="bars">
+        {rows.map((r) => (
+          <div key={r.month} className="bar-col" title={`${month(r.month)}: booked ${inr(r.booked)}, collected ${inr(r.collected)}`}>
+            <div className="bar-pair">
+              <i className="booked" style={{ height: `${(r.booked / max) * 100}%` }} />
+              <i className="collected" style={{ height: `${(Math.max(0, r.collected) / max) * 100}%` }} />
+            </div>
+            <small>{month(r.month)}</small>
+          </div>
+        ))}
+      </div>
+      <table className="sr-only"><tbody>{rows.map((r) => <tr key={r.month}><th>{r.month}</th><td>{r.booked}</td><td>{r.collected}</td></tr>)}</tbody></table>
+    </section>
+  );
+}
+
+export function Dashboard() {
+  const { user, org, entitlement } = useAdmin();
+  const { data: d, loading, error, reload } = useLoad('dashboard');
+  const [copied, setCopied] = useState(false);
+  const form = `${window.location.origin}/f/${org.publicKey}`;
+  return (
+    <>
+      <div className="page-head"><h1>Numbers</h1><button className="b ghost" onClick={reload}>Refresh</button></div>
+      {entitlement.state === 'trial' && <p className="card notice">Your free trial runs until {day(org.trialEnds)}. <Link to="/app/billing">Choose a plan</Link></p>}
+      {entitlement.state === 'lapsed' && <p className="card notice">Your subscription has ended and the account is on Free limits. <Link to="/app/billing">Renew</Link></p>}
+      <State loading={loading && !d} error={error} onRetry={reload}>
+        {d && (
+          <>
+            <div className="stats">
+              <Link to="/app/r/leads"><small>New {RESOURCES.leads.label.toLowerCase()}</small><b>{d.counts.newLeads}</b></Link>
+              <Link to="/app/r/leads?view=list"><small>Open {RESOURCES.leads.label.toLowerCase()}</small><b>{d.counts.openLeads}</b></Link>
+              <Link to="/app/r/orders"><small>Open {RESOURCES.orders.label.toLowerCase()}</small><b>{d.counts.openOrders}</b></Link>
+              <Link to="/app/r/tickets"><small>Open {RESOURCES.tickets.label.toLowerCase()}</small><b>{d.counts.openTickets}</b></Link>
+              {d.money && <>
+                <div><small>Collected this month</small><b>{inr(d.money.collectedThisMonth)}</b></div>
+                <div><small>Owed to you</small><b>{inr(d.money.receivable)}</b></div>
+                <div><small>You owe</small><b>{inr(d.money.payable)}</b></div>
+                <div><small>Pipeline value</small><b>{inr(d.money.pipeline)}</b></div>
+              </>}
+            </div>
+            <div className="cols">
+              <div>
+                {d.today.length > 0 && <Panel title="Today" items={d.today} empty="">
+                  {(x) => <li key={x.id}><Link to={`/app/r/${x.type}/${x.id}`}>{x.time} {x.name}</Link><span>{x.who}</span></li>}
+                </Panel>}
+                <Panel title="Follow up" items={d.followUps} empty="You are all caught up.">
+                  {(l) => <li key={l.id}><Link to={`/app/r/leads/${l.id}`}>{l.name}</Link><span><Badge v={l.priority} /> {day(l.nextFollowUp)}</span><ContactActions compact contact={l} links={{ leadId: l.id }} /></li>}
+                </Panel>
+                <Panel title="Tasks due" items={d.tasks} empty="No tasks due.">
+                  {(t) => <li key={t.id}><Link to={`/app/r/tasks/${t.id}`}>{t.title}</Link><span>{day(t.due)}</span></li>}
+                </Panel>
+                {d.money && <Panel title="Payments to collect" items={d.dues} empty="Nothing outstanding.">
+                  {(o) => <li key={o.id}><Link to={`/app/r/orders/${o.id}`}>{o.number} · {o.title}</Link><span><b>{inr(o.balance)}</b></span></li>}
+                </Panel>}
+              </div>
+              <div>
+                {d.money && <Bars rows={d.money.byMonth} />}
+                <Panel title="Coming up" items={d.upcoming} empty="Nothing due in the next 30 days.">
+                  {(x) => <li key={`${x.type}-${x.id}`}><Link to={`/app/r/${x.type}/${x.id}`}>{x.name} · {x.what}</Link><span>{day(x.date)}</span></li>}
+                </Panel>
+                {RESOURCES.products && <Panel title="Low stock" items={d.lowStock} empty="Nothing is running low.">
+                  {(p) => <li key={p.id}><Link to={`/app/r/products/${p.id}`}>{p.name}</Link><span>{p.stock || 0} left</span></li>}
+                </Panel>}
+                <section className="card">
+                  <h2>Your enquiry form</h2>
+                  <p className="muted">Share this link or put it on your website. Submissions arrive as {RESOURCES.leads.label.toLowerCase()}.</p>
+                  <div className="share"><input readOnly aria-label="Enquiry form link" value={form} onFocus={(e) => e.target.select()} />
+                    <button className="b" onClick={() => navigator.clipboard.writeText(form).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy'}</button></div>
+                </section>
+              </div>
+            </div>
+          </>
+        )}
+      </State>
+    </>
+  );
+}
+
+export function Team() {
+  const { user, toast, entitlement } = useAdmin();
+  const { data, loading, error, reload } = useLoad('users');
+  const [edit, setEdit] = useState(null);
+  const isOwner = user.role === 'owner';
+  async function save(e) {
+    e.preventDefault();
+    try {
+      const { id, ...body } = edit;
+      if (!body.password) delete body.password;
+      await api(id ? `users/${id}` : 'users', { method: id ? 'PUT' : 'POST', body });
+      toast('Saved');
+      setEdit(null);
+      reload();
+    } catch (err) { toast(err.message, true); }
+  }
+  const set = (k) => (e) => setEdit((x) => ({ ...x, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
+  return (
+    <>
+      <div className="page-head"><h1>Team</h1>{isOwner && <button className="b primary" onClick={() => setEdit({ name: '', email: '', role: 'sales', password: '' })}>Add person</button>}</div>
+      <p className="muted">{data?.items.filter((u) => u.active).length ?? 0} of {entitlement.seats} seats used.</p>
+      <State loading={loading} error={error} onRetry={reload}>
+        <ul className="mini card">
+          {data?.items.map((u) => (
+            <li key={u.id}>
+              <span>{u.name} {u.email && <small>· {u.email}</small>}</span>
+              <span>{label(u.role)} {!u.active && '(disabled)'} {isOwner && <button className="b ghost" onClick={() => setEdit({ ...u, password: '' })}>Edit</button>}</span>
+            </li>
+          ))}
+        </ul>
+      </State>
+      <p className="muted">Owner: everything. Manager: everything except staff accounts. Sales, operations and accounts each change their own area.</p>
+      {edit && (
+        <Sheet title={edit.id ? `Edit ${edit.name}` : 'Add person'} onClose={() => setEdit(null)}>
+          <form onSubmit={save}>
+            <label>Name<input required value={edit.name} onChange={set('name')} /></label>
+            {!edit.id && <label>Email<input type="email" required value={edit.email} onChange={set('email')} /></label>}
+            <label>Role<select value={edit.role} onChange={set('role')}>{ROLES.map((r) => <option key={r} value={r}>{label(r)}</option>)}</select></label>
+            <label>{edit.id ? 'New password (leave blank to keep)' : 'Temporary password (10+ characters)'}<input type="password" autoComplete="new-password" minLength={10} required={!edit.id} value={edit.password} onChange={set('password')} /></label>
+            {edit.id && <label className="inline"><input type="checkbox" checked={!!edit.active} onChange={set('active')} /> Account active</label>}
+            <button className="b primary block">Save</button>
+          </form>
+        </Sheet>
+      )}
+    </>
+  );
+}
+
+const COMPANY = [['legalName', 'Legal name'], ['gstin', 'GSTIN'], ['address', 'Address'], ['phone', 'Phone'], ['email', 'Email'], ['upiId', 'UPI ID'], ['bankDetails', 'Bank details']];
+
+export function Settings({ onSignOut }) {
+  const { user, org, entitlement, toast, refresh } = useAdmin();
+  const [company, setCompany] = useState(org.company);
+  const [brand, setBrand] = useState(org.brand);
+  const [pass, setPass] = useState({ current: '', next: '' });
+  const send = async (path, body, done) => {
+    try { await api(path, { method: path === 'org' ? 'PUT' : 'POST', body }); toast(done); refresh(); } catch (e) { toast(e.message, true); }
+  };
+  const submit = (fn) => (e) => { e.preventDefault(); fn(); };
+  return (
+    <>
+      <div className="page-head"><h1>Settings</h1></div>
+      <div className="cols">
+        {user.role === 'owner' && (
+          <form className="card" onSubmit={submit(() => send('org', { company }, 'Saved'))}>
+            <h2>Business details</h2>
+            <p className="muted">Printed on quotations and invoices.</p>
+            {COMPANY.map(([k, l]) => <label key={k}>{l}<input value={company[k] || ''} onChange={(e) => setCompany({ ...company, [k]: e.target.value })} /></label>)}
+            <button className="b primary">Save</button>
+          </form>
+        )}
+        <div>
+          {user.role === 'owner' && (
+            <form className="card" onSubmit={submit(() => send('org', { brand }, 'Branding saved'))}>
+              <h2>White label</h2>
+              {entitlement.features.includes('branding') ? (
+                <>
+                  <label>Logo link (https)<input value={brand.logo || ''} onChange={(e) => setBrand({ ...brand, logo: e.target.value })} /></label>
+                  <label>Accent colour<input type="color" value={brand.color || '#5b4bdb'} onChange={(e) => setBrand({ ...brand, color: e.target.value })} /></label>
+                  <button className="b primary">Save</button>
+                </>
+              ) : <p className="muted">Your own logo and colour are part of the Business plan. <Link to="/app/billing">See plans</Link></p>}
+            </form>
+          )}
+          <form className="card" onSubmit={submit(() => { send('auth/password', pass, 'Password changed'); setPass({ current: '', next: '' }); })}>
+            <h2>My password</h2>
+            <p className="muted">{user.name} · {user.email}</p>
+            <label>Current password<input type="password" autoComplete="current-password" required value={pass.current} onChange={(e) => setPass({ ...pass, current: e.target.value })} /></label>
+            <label>New password (10+ characters)<input type="password" autoComplete="new-password" minLength={10} required value={pass.next} onChange={(e) => setPass({ ...pass, next: e.target.value })} /></label>
+            <button className="b primary">Change password</button>
+          </form>
+          <button className="b ghost danger" onClick={onSignOut}>Sign out</button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function Billing() {
+  const { user, org, pricing, payTo, entitlement, toast, refresh } = useAdmin();
+  const [utr, setUtr] = useState('');
+  const [choice, setChoice] = useState({ plan: org.planRequest?.plan || 'growth', seats: org.planRequest?.seats || 5, cycle: 'annual', coupon: '' });
+  const q = quotePrice(pricing, choice);
+  const set = (k) => (e) => setChoice({ ...choice, [k]: e.target.value });
+  async function request(e) {
+    e.preventDefault();
+    try { await api('org/plan', { method: 'POST', body: { ...choice, utr } }); toast('Request sent. We will be in touch to activate it.'); refresh(); } catch (err) { toast(err.message, true); }
+  }
+  return (
+    <>
+      <div className="page-head"><h1>Plan & billing</h1></div>
+      <div className="stats">
+        <div><small>Current plan</small><b>{entitlement.planName}</b></div>
+        <div><small>Status</small><b>{label(entitlement.state)}</b></div>
+        <div><small>Seats</small><b>{entitlement.seats}</b></div>
+        <div><small>Storage</small><b>{entitlement.storageMb >= 1024 ? `${Math.round(entitlement.storageMb / 1024)} GB` : `${entitlement.storageMb} MB`}</b></div>
+        {org.paidUntil && <div><small>Paid until</small><b>{day(org.paidUntil)}</b></div>}
+      </div>
+      {org.planRequest && <p className="card notice">Requested: {label(org.planRequest.plan)} for {org.planRequest.seats} users, billed {org.planRequest.cycle}. {org.planRequest.utr ? ' We are checking your payment.' : ' Pay below or wait for us to contact you.'}</p>}
+      {user.role === 'owner' && !org.isPlatform && (
+        <form className="card narrow" onSubmit={request}>
+          <h2>Change plan</h2>
+          <label>Plan<select value={choice.plan} onChange={set('plan')}>{Object.entries(pricing.plans).filter(([k]) => k !== 'free').map(([k, p]) => <option key={k} value={k}>{p.name}, {money(p.inr)} per user per month</option>)}</select></label>
+          <label>Users<input type="number" min="1" value={choice.seats} onChange={set('seats')} /></label>
+          <label>Billing<select value={choice.cycle} onChange={set('cycle')}><option value="annual">Annual</option><option value="monthly">Monthly</option></select></label>
+          <label>Coupon code<input value={choice.coupon} onChange={set('coupon')} /></label>
+          <p><b>{money(q.total)}</b> per {choice.cycle === 'annual' ? 'year' : 'month'}{q.tax ? `, including ${money(q.tax)} GST` : ''}{q.volumePct ? `, with a ${q.volumePct}% volume discount` : ''}.</p>
+          <p className="muted">{pricing.plans[choice.plan].features.map((f) => FEATURE_LABELS[f]).join(' · ')}</p>
+          {payTo.upiId ? (
+            <>
+              <UpiQr upiId={payTo.upiId} name={payTo.name} amount={q.total} note={`${org.name} ${choice.plan}`} />
+              <label>UPI reference number (UTR), after paying<input value={utr} onChange={(e) => setUtr(e.target.value)} inputMode="numeric" /></label>
+            </>
+          ) : payTo.bankDetails ? <p>Pay by bank transfer: {payTo.bankDetails}</p> : null}
+          <button className="b primary">{utr ? 'I have paid' : 'Request this plan'}</button>
+        </form>
+      )}
+    </>
+  );
+}
+
+export function AuditLog() {
+  const { data, loading, error, reload } = useLoad('audit');
+  return (
+    <>
+      <div className="page-head"><h1>Activity log</h1></div>
+      <State loading={loading} error={error} onRetry={reload}>
+        <ul className="mini card">
+          {data?.items.map((a) => <li key={a.id}><span><b>{a.user_name}</b> {a.action} {a.type} {a.summary && `· ${a.summary}`}</span><span>{new Date(a.at).toLocaleString('en-IN')}</span></li>)}
+        </ul>
+      </State>
+    </>
+  );
+}
+
+/* ---------------- platform console (our company only) ---------------- */
+
+function TenantSheet({ t, pricing, onClose, onSaved }) {
+  const { toast } = useAdmin();
+  const [temp, setTemp] = useState(null);
+  const reset = async () => {
+    if (!window.confirm('Reset the owner password? Confirm you are really speaking to them.')) return;
+    try { setTemp(await api(`platform/tenants/${t.id}`, { method: 'PUT', body: { resetOwner: true } })); } catch (err) { toast(err.message, true); }
+  };
+  const [f, setF] = useState({ plan: t.requested?.plan || (t.plan === 'free' ? 'growth' : t.plan), seats: t.requested?.seats || t.seats, cycle: t.requested?.cycle || t.cycle, currency: t.currency, storageAddons: 0, trialEnds: t.trialEnds || '', paidUntil: t.paidUntil || '', suspended: t.suspended });
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+  const q = quotePrice(pricing, f);
+  async function save(e) {
+    e.preventDefault();
+    try { await api(`platform/tenants/${t.id}`, { method: 'PUT', body: f }); toast('Subscription updated'); onSaved(); } catch (err) { toast(err.message, true); }
+  }
+  return (
+    <Sheet title={t.name} onClose={onClose}>
+      <p className="muted">{t.owner?.name} · {t.owner?.email}</p>
+      {t.owner && <ContactActions contact={t.owner} />}
+      {t.requested && <p className="card notice">Asked for {t.requested.plan} × {t.requested.seats}, {t.requested.cycle}{t.requested.coupon ? `, coupon ${t.requested.coupon}` : ''} · {money(t.requested.amount || 0)}{t.requested.utr ? ` · says paid, UTR ${t.requested.utr}. Check your bank first.` : ''}</p>}
+      {temp ? <p className="card notice">Temporary password for {temp.email}: <b>{temp.temporary}</b>. Shown once. Ask them to change it.</p> : <button type="button" className="b ghost" onClick={reset}>Reset owner password</button>}
+      <form onSubmit={save}>
+        <label>Plan<select value={f.plan} onChange={set('plan')}>{Object.entries(pricing.plans).map(([k, p]) => <option key={k} value={k}>{p.name}</option>)}</select></label>
+        <label>Seats<input type="number" min="1" value={f.seats} onChange={set('seats')} /></label>
+        <label>Billing<select value={f.cycle} onChange={set('cycle')}><option value="annual">Annual</option><option value="monthly">Monthly</option></select></label>
+        <label>Currency<select value={f.currency} onChange={set('currency')}><option value="inr">INR</option><option value="usd">USD</option></select></label>
+        <label>Extra storage packs<input type="number" min="0" value={f.storageAddons} onChange={set('storageAddons')} /></label>
+        <label>Trial ends<input type="date" value={f.trialEnds} onChange={set('trialEnds')} /></label>
+        <label>Paid until (set this after you receive payment)<input type="date" value={f.paidUntil} onChange={set('paidUntil')} /></label>
+        <label className="inline"><input type="checkbox" checked={f.suspended} onChange={set('suspended')} /> Suspended</label>
+        <p><b>{money(q.total, f.currency)}</b> per {f.cycle === 'annual' ? 'year' : 'month'} at list price</p>
+        <button className="b primary block">Save</button>
+      </form>
+    </Sheet>
+  );
+}
+
+function PricingEditor() {
+  const { user, toast } = useAdmin();
+  const { data, loading, error, reload } = useLoad('platform/pricing');
+  const [draft, setDraft] = useState(null);
+  const value = draft || data?.data;
+  if (!value) return <State loading={loading} error={error} onRetry={reload} />;
+  const edit = (fn) => { const next = structuredClone(value); fn(next); setDraft(next); };
+  const num = (get, setv, labelText) => <label>{labelText}<input type="number" step="any" min="0" value={get} onChange={(e) => edit((d) => setv(d, Number(e.target.value)))} /></label>;
+  const coupons = Object.entries(value.coupons || {});
+  async function save() {
+    try { await api('platform/pricing', { method: 'PUT', body: { data: value } }); toast('Prices are live'); setDraft(null); reload(); } catch (e) { toast(e.message, true); }
+  }
+  return (
+    <section className="card">
+      <h2>Pricing</h2>
+      <div className="tiles">
+        {Object.entries(value.plans).map(([k, p]) => (
+          <div key={k} className="tile">
+            <b>{p.name}</b>
+            {k !== 'free' && num(p.inr, (d, v) => { d.plans[k].inr = v; }, '₹ per user/month')}
+            {k !== 'free' && num(p.usd, (d, v) => { d.plans[k].usd = v; }, '$ per user/month')}
+            {num(p.maxUsers, (d, v) => { d.plans[k].maxUsers = v; }, 'Max users')}
+            {num(p.records, (d, v) => { d.plans[k].records = v; }, 'Records')}
+            {num(p.storageMb, (d, v) => { d.plans[k].storageMb = v; }, 'Storage MB')}
+          </div>
+        ))}
+      </div>
+      <div className="grid3">
+        {num(value.trialDays, (d, v) => { d.trialDays = v; }, 'Trial days')}
+        {num(value.taxPct, (d, v) => { d.taxPct = v; }, 'Tax % (0 until GST registered)')}
+        {num(value.monthlyUplift, (d, v) => { d.monthlyUplift = v; }, 'Monthly multiplier')}
+      </div>
+      <h2>Coupons</h2>
+      {coupons.map(([code, c]) => (
+        <div key={code} className="item-row">
+          <b>{code}</b>
+          {num(c.pct, (d, v) => { d.coupons[code].pct = v; }, '% off')}
+          <label>Valid until<input type="date" value={c.until || ''} onChange={(e) => edit((d) => { d.coupons[code].until = e.target.value; })} /></label>
+          <button type="button" className="b ghost danger" onClick={() => edit((d) => { delete d.coupons[code]; })}>Remove</button>
+        </div>
+      ))}
+      <form className="share" onSubmit={(e) => { e.preventDefault(); const code = e.target.code.value.trim().toUpperCase(); if (code) edit((d) => { d.coupons = { ...d.coupons, [code]: { pct: 10, until: '' } }; }); e.target.reset(); }}>
+        <input name="code" placeholder="New coupon code" aria-label="New coupon code" /><button className="b">Add coupon</button>
+      </form>
+      {user.role === 'owner' && <div className="save-bar"><button className="b primary" disabled={!draft} onClick={save}>Publish prices</button></div>}
+    </section>
+  );
+}
+
+export function Platform() {
+  const { user, org, pricing } = useAdmin();
+  const allowed = org.isPlatform && MANAGERS.includes(user.role);
+  const { data, loading, error, reload } = useLoad(allowed ? 'platform/overview' : null);
+  const [tab, setTab] = useState('tenants');
+  const [open, setOpen] = useState(null);
+  if (!allowed) return <p className="empty">Not available.</p>;
+  const m = data?.metrics;
+  return (
+    <>
+      <div className="page-head"><h1>Platform console</h1>
+        <div className="seg">{['tenants', 'pricing'].map((t) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{label(t)}</button>)}</div>
+      </div>
+      {tab === 'pricing' ? <PricingEditor /> : (
+        <State loading={loading && !data} error={error} onRetry={reload}>
+          {m && (
+            <>
+              <div className="stats">
+                {[['Customers', m.tenants], ['Paying', m.paying], ['In trial', m.trials], ['Lapsed', m.lapsed], ['MRR', money(m.mrrInr)], ['ARR', money(m.arrInr)], ['USD MRR', money(m.mrrUsd, 'usd')], ['Paying share', `${m.conversion}%`]]
+                  .map(([k, v]) => <div key={k}><small>{k}</small><b>{v}</b></div>)}
+              </div>
+              <ul className="rows">
+                <li className="row head" aria-hidden="true"><span>Business</span><span>Industry</span><span>Status</span><span>Users</span><span>Records</span><span>MRR</span><span>Last sign-in</span></li>
+                {data.tenants.map((t) => (
+                  <li key={t.id} className="row" onClick={() => setOpen(t)}>
+                    <span>{t.name} {t.requested && <Badge v="new" />}</span>
+                    <span data-label="Industry">{INDUSTRIES[t.industry]?.name}</span>
+                    <span data-label="Status"><Badge v={t.suspended ? 'cancelled' : t.state} /></span>
+                    <span data-label="Users">{t.users}</span>
+                    <span data-label="Records">{t.records}</span>
+                    <span data-label="MRR">{money(t.mrr, t.currency)}</span>
+                    <span data-label="Last sign-in">{day(t.lastSeen)}</span>
+                  </li>
+                ))}
+              </ul>
+              {!data.tenants.length && <p className="empty">No customers yet. Share your signup page.</p>}
+            </>
+          )}
+        </State>
+      )}
+      {open && <TenantSheet t={open} pricing={pricing} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); reload(); }} />}
+    </>
+  );
+}
