@@ -115,7 +115,7 @@ const LIST = [
     ['Admission enquiries cool off', 'Fee reminders sent by hand', 'Attendance buried in registers'], {
       terms: { leads: ['Admission enquiries', 'Enquiry'], customers: ['Students', 'Student'], orders: ['Enrolments', 'Enrolment'], products: ['Courses & fees', 'Course'], interest: 'Course' },
       stages: ['new', 'counselled', 'campus-visit', 'applied', 'enrolled', 'lost'], tax: 0,
-      extend: { customers: ['guardian Parent / guardian', 'guardianPhone:p Guardian phone', 'batch'] },
+      extend: { customers: ['guardian Parent / guardian', 'guardianPhone:p Guardian phone', 'batch Class / section'] },
       modules: [
         mod('batches', 'Batches', 'Batch', ['name:t*', 'teacher', 'room', 'startDate:d', 'capacity:n']),
         mod('attendance', 'Attendance', 'Attendance entry', ['customerId:>customers* Student', 'date:d*', 'status:present|absent|late|leave=present', 'batchId:>batches'], { icon: 'check' }),
@@ -163,7 +163,7 @@ const LIST = [
   pack('professional', 'CA, legal & consulting', '', 'Matters, deadlines and billable work in view.',
     ['Statutory deadlines missed', 'Client documents chased repeatedly', 'Hours worked but never billed'], {
       terms: { customers: ['Clients', 'Client'], orders: ['Engagements', 'Engagement'], quotes: ['Proposals', 'Proposal'] }, noProducts: true,
-      extend: { customers: ['pan PAN'] },
+      extend: { customers: ['pan:pan PAN'] },
       modules: [
         mod('deadlines', 'Deadlines', 'Deadline', ['title:t*', 'customerId:>customers Client', 'due:d*', 'status:open|filed|done=open', 'assignee:u', 'notes:ta'], { alert: 'due', board: 'status' }),
         mod('timelog', 'Time log', 'Time entry', ['work:t*', 'orderId:>orders Engagement', 'date:d*', 'hours:n*', 'billable:b'], { icon: 'clock' }),

@@ -1,11 +1,12 @@
 // Our own company's console: tenants, subscriptions, revenue and pricing.
 // It deliberately never reads a tenant's records.
 import { MANAGERS } from '../shared/schema.js';
-import { quotePrice, entitlement, DEFAULT_PRICING } from '../shared/pricing.js';
+import { quotePrice, entitlement, DEFAULT_PRICING, PAID_PLANS } from '../shared/pricing.js';
+import { gstState, GST_STATES } from '../shared/taxids.js';
 import { todayIST } from '../shared/money.js';
 import { hashPassword, randomToken } from './util.js';
 import { json, fail, readJson, now } from './util.js';
-import { loadPricing, audit } from './store.js';
+import { loadPricing, audit, store } from './store.js';
 
 async function tenants(db, pricing) {
   const orgs = await db.all('SELECT * FROM orgs WHERE is_platform = 0 ORDER BY created_at DESC');
@@ -16,12 +17,12 @@ async function tenants(db, pricing) {
   const by = (rows, id) => rows.find((r) => r.org_id === id);
   return orgs.map((o) => {
     const e = entitlement(o, pricing);
-    const price = e.state === 'active' ? quotePrice(pricing, { plan: o.plan, seats: o.seats, cycle: o.cycle, currency: o.currency, storageAddons: o.storage_addons }) : null;
+    const price = ['active', 'grace'].includes(e.state) ? quotePrice(pricing, { plan: o.plan, seats: o.seats, cycle: o.cycle, currency: o.currency, extraStorageGb: o.storage_addons }) : null;
     return {
       id: o.id, name: o.name, industry: o.industry, createdAt: o.created_at, suspended: !!o.suspended,
       state: e.state, plan: o.plan, seats: o.seats, cycle: o.cycle, currency: o.currency, trialEnds: o.trial_ends, paidUntil: o.paid_until,
       owner: by(owners, o.id), users: Number(by(users, o.id)?.n || 0), lastSeen: by(users, o.id)?.seen || null,
-      records: Number(by(records, o.id)?.n || 0), storageMb: Math.round(Number(by(storage, o.id)?.n || 0) / 104857.6) / 10,
+      records: Number(by(records, o.id)?.n || 0), extraStorageGb: o.storage_addons, storageMb: Math.round(Number(by(storage, o.id)?.n || 0) / 104857.6) / 10,
       mrr: price?.monthly || 0, requested: JSON.parse(o.settings).planRequest || null,
     };
   });
@@ -38,7 +39,7 @@ export async function platformRoutes(request, env, { user, org }, a, b) {
     const mrr = (currency) => Math.round(list.filter((t) => t.currency === currency).reduce((s, t) => s + t.mrr, 0));
     return json({
       metrics: {
-        tenants: list.length, paying: count('active'), trials: count('trial'), free: count('free'), lapsed: count('lapsed'),
+        tenants: list.length, paying: count('active') + count('grace'), trials: count('trial'), expired: count('expired'), lapsed: count('lapsed'),
         mrrInr: mrr('inr'), arrInr: mrr('inr') * 12, mrrUsd: mrr('usd'),
         conversion: list.length ? Math.round((count('active') / list.length) * 100) : 0,
       },
@@ -64,9 +65,10 @@ export async function platformRoutes(request, env, { user, org }, a, b) {
       return json({ email: owner.email, temporary });
     }
     const next = { ...target, settings: JSON.parse(target.settings) };
-    if (body.plan !== undefined) next.plan = pricing.plans[body.plan] ? body.plan : fail(400, 'Unknown plan');
+    if (body.plan !== undefined) next.plan = PAID_PLANS.includes(body.plan) && pricing.plans[body.plan] ? body.plan : fail(400, 'Unknown plan');
     if (body.seats !== undefined) next.seats = Math.min(1000, Math.max(1, Math.floor(Number(body.seats)) || 1));
-    if (body.storageAddons !== undefined) next.storage_addons = Math.max(0, Math.floor(Number(body.storageAddons)) || 0);
+    const extra = body.extraStorageGb ?? body.storageAddons;
+    if (extra !== undefined) next.storage_addons = Math.min(100000, Math.max(0, Math.floor(Number(extra)) || 0)); // extra GB beyond the plan
     if (body.cycle !== undefined) next.cycle = body.cycle === 'monthly' ? 'monthly' : 'annual';
     if (body.currency !== undefined) next.currency = body.currency === 'usd' ? 'usd' : 'inr';
     if (body.trialEnds !== undefined) next.trial_ends = date(body.trialEnds);
@@ -76,7 +78,11 @@ export async function platformRoutes(request, env, { user, org }, a, b) {
       next.plan, next.seats, next.storage_addons, next.cycle, next.currency, next.trial_ends, next.paid_until, next.suspended, JSON.stringify(next.settings), b);
     await audit(db, org.id, user, 'update', 'tenant', b, `${target.name}: ${JSON.stringify(body)}`);
     await audit(db, b, { name: 'Platform support' }, 'update', 'subscription', b, 'Subscription changed');
-    return json({ ok: true, at: now(), today: todayIST() });
+    // A new paid period gets an invoice in our own books, with GST once we are registered.
+    let invoice = null;
+    const renewed = next.paid_until && (!target.paid_until || next.paid_until > target.paid_until) && body.invoice !== false;
+    if (renewed && PAID_PLANS.includes(next.plan)) invoice = await subscriptionInvoice(db, org, user, pricing, target, next);
+    return json({ ok: true, at: now(), today: todayIST(), invoice });
   }
 
   if (a === 'pricing') {
@@ -85,9 +91,10 @@ export async function platformRoutes(request, env, { user, org }, a, b) {
       if (user.role !== 'owner') fail(403, 'Only the owner can change prices');
       const { data } = await readJson(request, 20000);
       const positive = (v) => Number.isFinite(v) && v >= 0;
-      if (!data?.plans || !positive(data.taxPct) || !positive(data.trialDays) || !(data.monthlyUplift >= 1)) fail(400, 'Check the tax, trial and uplift values');
-      for (const p of Object.values(data.plans)) if (![p.inr, p.usd, p.maxUsers, p.records, p.storageMb].every(positive)) fail(400, 'Plan values must be numbers');
-      if (data.plans.free.inr !== 0 || data.plans.free.usd !== 0) fail(400, 'The Free plan must stay free');
+      if (!data?.plans || !(data.trialDays >= 1 && data.trialDays <= 60) || !(data.monthlyUplift >= 1) || !positive(data.graceDays ?? 0)) fail(400, 'Check the trial, grace and monthly values (trial: 1 to 60 days)');
+      if (!(data.gstRate >= 0 && data.gstRate <= 40)) fail(400, 'GST rate must be between 0 and 40');
+      if (!data.storage || !positive(data.storage.inr) || !positive(data.storage.usd)) fail(400, 'Set the extra storage price');
+      for (const p of Object.values(data.plans)) if (![p.inr, p.usd, p.maxUsers, p.recordsPerUser, p.storageGbPerUser].every(positive) || !(p.inr > 0)) fail(400, 'Every plan needs a price above zero and numbers for users, records and storage');
       for (const c of Object.values(data.coupons || {})) if (!(c.pct > 0 && c.pct <= 100)) fail(400, 'Coupon discounts must be 1 to 100');
       for (const v of data.volume || []) if (!(positive(v.from) && v.pct >= 0 && v.pct < 100)) fail(400, 'Check the volume discounts');
       await db.run("INSERT INTO settings (key, data) VALUES ('pricing', ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data", JSON.stringify(data));
@@ -96,4 +103,32 @@ export async function platformRoutes(request, env, { user, org }, a, b) {
     }
   }
   return fail(404, 'Not found');
+}
+
+const addDay = (date) => new Date(Date.parse(`${date}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+
+/** Raises our invoice for a tenant's new paid period, in our own Invoices, and returns its number. */
+async function subscriptionInvoice(db, us, user, pricing, before, after) {
+  const api = store(db, us);
+  const ours = JSON.parse(us.settings).company || {};
+  const theirs = (typeof after.settings === 'string' ? JSON.parse(after.settings) : after.settings).company || {};
+  const sellerState = gstState(ours.gstin) || ours.state || '';
+  const buyerState = gstState(theirs.gstin) || theirs.state || '';
+  const q = quotePrice(pricing, { plan: after.plan, seats: after.seats, cycle: after.cycle, currency: after.currency, extraStorageGb: after.storage_addons, gst: { registered: !!ours.gstin, sellerState, buyerState } });
+  const owner = await db.one("SELECT name, email FROM users WHERE org_id = ? AND role = 'owner' ORDER BY created_at LIMIT 1", after.id);
+  let customer = (await api.list('customers')).find((c) => c.tenantId === after.id);
+  if (!customer) {
+    customer = await api.create('customers', { name: theirs.legalName || after.name, email: owner?.email || '', phone: theirs.phone || '', gstin: theirs.gstin || '', notes: `Orvanta account ${after.id}`, tenantId: after.id }, user);
+  }
+  const start = before.paid_until && before.paid_until >= todayIST() ? addDay(before.paid_until) : todayIST();
+  const plan = pricing.plans[after.plan];
+  const items = [{ desc: `${plan.name} plan, ${q.users} user${q.users > 1 ? 's' : ''} × ${q.months} month${q.months > 1 ? 's' : ''}, ${start} to ${after.paid_until}`, qty: q.users, price: Math.round((q.seatsAmount / q.users) * 100) / 100 }];
+  if (q.extraGb) items.push({ desc: `Extra storage, ${q.extraGb} GB × ${q.months} month${q.months > 1 ? 's' : ''}`, qty: q.extraGb, price: Math.round(q.storageRate * q.months * 100) / 100 });
+  const invoice = await api.create('invoices', {
+    docType: ours.gstin ? 'tax-invoice' : 'invoice', customerId: customer.id, date: todayIST(), dueDate: todayIST(), status: 'paid', items,
+    discount: 0, discountType: 'amount', gstRate: q.rate, supplyType: q.supplyType,
+    notes: [`Software subscription (SAC 9983). Place of supply: ${GST_STATES[buyerState || sellerState] || 'India'}.`,
+      ours.gstin ? '' : 'Supplier not registered under GST; no GST charged.', after.currency === 'usd' ? 'Export of services; zero-rated.' : ''].filter(Boolean).join(' '),
+  }, user);
+  return invoice.number;
 }

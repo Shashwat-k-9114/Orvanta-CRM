@@ -1,6 +1,6 @@
 import { ROLES, MANAGERS } from '../shared/schema.js';
 import { INDUSTRIES } from '../shared/industries.js';
-import { entitlement } from '../shared/pricing.js';
+import { entitlement, READ_ONLY_MESSAGE } from '../shared/pricing.js';
 import { json, fail, now, uid, randomToken, sha256, hashPassword, verifyPassword, safeEqual, rateLimit, readJson } from './util.js';
 import { audit, loadPricing, store } from './store.js';
 import { todayIST } from '../shared/money.js';
@@ -151,7 +151,8 @@ export async function userRoutes(request, env, { user: me, org }, id) {
   const body = await readJson(request, 5000);
   const seatFree = async () => {
     const { n } = await db.one('SELECT COUNT(*) AS n FROM users WHERE org_id = ? AND active = 1', org.id);
-    const { seats } = entitlement(org, await loadPricing(db));
+    const { seats, readOnly } = entitlement(org, await loadPricing(db));
+    if (readOnly) fail(402, READ_ONLY_MESSAGE);
     if (Number(n) >= seats) fail(402, `Your plan allows ${seats} users. Add seats to invite more.`);
   };
   if (request.method === 'POST') {

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { api, useAdmin, useLoad, label, phoneDigits, fill, BUILTIN_TEMPLATES, recordTitle, RESOURCES } from './lib';
+import { cleanId, idProblem } from '../../shared/taxids.js';
 
 const PATHS = {
   home: 'M3 11 12 3l9 8M5 10v10h5v-6h4v6h5V10',
@@ -64,11 +65,14 @@ function RefSelect({ id, to, value, onChange, required, disabled }) {
   const { data } = useLoad(`r/${to}`);
   const items = data?.items || [];
   return (
+    <>
     <select id={id} value={value || ''} required={required} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-      <option value="">None</option>
+      <option value="" disabled={required}>{required ? `Choose ${RESOURCES[to]?.one?.toLowerCase() || 'one'}…` : 'None'}</option>
       {value && !items.some((i) => i.id === value) && <option value={value}>(current)</option>}
       {items.map((i) => <option key={i.id} value={i.id}>{recordTitle(to, i)}{i.number && RESOURCES[to].title !== 'number' ? ` (${i.number})` : ''}{i.phone ? ` · ${i.phone}` : ''}</option>)}
     </select>
+    {required && data && !items.length && RESOURCES[to] && <small className="hint">No {RESOURCES[to].label.toLowerCase()} yet. <a href={`/app/r/${to}/new`}>Add one first</a>.</small>}
+    </>
   );
 }
 
@@ -106,6 +110,22 @@ function Items({ columns, value, onChange, disabled }) {
   );
 }
 
+/** GSTIN (15) or PAN (10): fixed length, upper case, checked as you type. */
+export function TaxIdInput({ kind, value, onChange, ...rest }) {
+  const length = kind === 'pan' ? 10 : 15;
+  const problem = value && cleanId(value).length === length ? idProblem(kind, value) : '';
+  return (
+    <>
+      <input {...rest} value={value ?? ''} maxLength={length} minLength={length} autoCapitalize="characters" autoComplete="off" spellCheck={false}
+        placeholder={kind === 'pan' ? 'ABCPE1234F' : '27ABCPE1234F1ZB'} pattern={kind === 'pan' ? '[A-Z]{5}[0-9]{4}[A-Z]' : '[0-9]{2}[A-Z0-9]{13}'}
+        title={kind === 'pan' ? 'PAN: exactly 10 characters, like ABCPE1234F' : 'GSTIN: exactly 15 characters, like 27ABCPE1234F1ZB'}
+        aria-invalid={problem ? 'true' : undefined} className="taxid"
+        onChange={(e) => onChange(cleanId(e.target.value).slice(0, length))} />
+      <small className={problem ? 'bad' : 'muted'}>{problem || `${cleanId(value).length}/${length} characters`}</small>
+    </>
+  );
+}
+
 export function Field({ field, value, onChange, disabled }) {
   const id = useId();
   const { users } = useAdmin();
@@ -120,6 +140,7 @@ export function Field({ field, value, onChange, disabled }) {
     case 'boolean': input = <input id={id} type="checkbox" disabled={off} checked={!!value} onChange={(e) => onChange(e.target.checked)} />; break;
     case 'lines': input = <Lines id={id} value={value} onChange={onChange} />; break;
     case 'items': input = <Items columns={field.columns} value={value} onChange={onChange} disabled={off} />; break;
+    case 'gstin': case 'pan': input = <TaxIdInput kind={field.type} {...common} onChange={onChange} />; break;
     default: {
       const type = { number: 'number', money: 'number', date: 'date', time: 'time', email: 'email', phone: 'tel' }[field.type] || 'text';
       input = <input type={type} min={type === 'number' ? 0 : undefined} step={type === 'number' ? 'any' : undefined} {...common} />;

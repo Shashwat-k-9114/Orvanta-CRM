@@ -1,5 +1,7 @@
 // The data model. A shared core plus an industry pack produces each organisation's schema.
 import { INDUSTRIES } from './industries.js';
+import { STOCK_DEFAULT, STOCK_KEYS, STOCK_MODULES } from './specialist.js';
+import { cleanId, idProblem } from './taxids.js';
 
 export const ROLES = ['owner', 'manager', 'sales', 'operations', 'accounts'];
 export const MANAGERS = ['owner', 'manager'];
@@ -14,11 +16,11 @@ const GROUPS = {
 };
 
 const human = (s) => s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase()).replace(/ Id$/, '');
-const TYPES = { t: 'text', ta: 'textarea', p: 'phone', e: 'email', n: 'number', m: 'money', d: 'date', tm: 'time', b: 'boolean', u: 'user', l: 'lines' };
+const TYPES = { t: 'text', ta: 'textarea', p: 'phone', e: 'email', n: 'number', m: 'money', d: 'date', tm: 'time', b: 'boolean', u: 'user', l: 'lines', gst: 'gstin', pan: 'pan' };
 
 /**
  * Compact field notation: "name:type[*][=default] Label".
- * type is t, ta, p, e, n, m, d, tm, b, u, l, "a|b|c" for a choice, or ">resource" for a link.
+ * type is t, ta, p, e, n, m, d, tm, b, u, l, gst (GSTIN), pan, "a|b|c" for a choice, or ">resource" for a link.
  */
 export function field(spec) {
   const [head, ...rest] = spec.split(' ');
@@ -39,7 +41,7 @@ const lineItems = () => ({
 });
 const taxFields = (rate) => [
   { name: 'markupPct', label: 'Markup % (when unit price is blank)', type: 'number', internal: true },
-  field('discount:m'), field(`gstRate:n=${rate} GST %`),
+  field('discountType:amount|percent=amount Discount in'), field('discount:n Discount (₹ or %)'), field(`gstRate:n=${rate} GST %`),
   field('supplyType:intra|inter=intra Supply (intra = CGST+SGST, inter = IGST)'),
 ];
 
@@ -47,7 +49,7 @@ function core(pack) {
   const t = pack.terms;
   const res = (label, one, icon, read, write, fields, extra = {}) => ({
     label, one, icon, read: GROUPS[read], write: GROUPS[write], fields, title: fields[0].name, group: 'Sales',
-    list: fields.slice(0, 4).map((f) => f.name), ...extra,
+    list: fields.filter((f) => f.type !== 'items').slice(0, 4).map((f) => f.name), ...extra,
   });
   return {
     leads: res(t.leads[0], t.leads[1], 'inbox', 'front', 'front', [
@@ -60,7 +62,7 @@ function core(pack) {
     ], { list: ['name', 'interest', 'stage', 'nextFollowUp', 'assignee'], board: 'stage' }),
     customers: res(t.customers[0], t.customers[1], 'users', 'all', 'all', [
       field('name:t*'), field('phone:p'), field('email:e'), field('city'), field('company'), field('address:ta'),
-      field('gstin GSTIN'), field('dob:d Date of birth'), field('tags:l'), field('marketingConsent:b Marketing consent'), field('notes:ta'),
+      field('gstin:gst GSTIN'), field('dob:d Date of birth'), field('tags:l'), field('marketingConsent:b Marketing consent'), field('notes:ta'),
     ], { list: ['name', 'phone', 'city', 'email'] }),
     activities: res('Activity', 'Activity', 'clock', 'all', 'all', [
       field('summary:ta* What happened'), field('kind:note|call|whatsapp|email|sms|meeting=note Type'),
@@ -89,14 +91,14 @@ function core(pack) {
       field('stock:n In stock'), field('reorderLevel:n Reorder level'), field('unit'), field('expiry:d Expiry'), field('notes:ta'),
     ], { list: ['name', 'sku', 'price', 'stock'], group: 'Operations' }),
     vendors: res('Suppliers', 'Supplier', 'truck', 'all', 'ops', [
-      field('name:t*'), field('category'), field('phone:p'), field('email:e'), field('city'), field('gstin GSTIN'), field('terms:ta Rates & terms'),
+      field('name:t*'), field('category'), field('phone:p'), field('email:e'), field('city'), field('gstin:gst GSTIN'), field('terms:ta Rates & terms'),
     ], { group: 'Operations' }),
     tickets: res(t.tickets[0], t.tickets[1], 'chat', 'all', 'all', [
       field('subject:t*'), field('customerId:>customers ' + t.customers[1]), field('status:open|waiting|resolved=open'),
       field('priority:high|normal|low=normal'), field('assignee:u Assigned to'), field('due:d Resolve by'), field('details:ta'),
     ], { board: 'status', group: 'Operations' }),
     invoices: res('Invoices', 'Invoice', 'receipt', 'money', 'acc', [
-      field('number'), field('docType:proforma|tax-invoice=proforma Document'), field('customerId:>customers* ' + t.customers[1]),
+      field('number'), field('docType:proforma|invoice|tax-invoice=proforma Document'), field('customerId:>customers* ' + t.customers[1]),
       field('date:d* Invoice date'), field('orderId:>orders ' + t.orders[1]), field('dueDate:d Due date'), field('status:issued|paid|cancelled=issued'),
       lineItems(), ...taxFields(pack.tax), field('notes:ta'),
     ], { number: 'IN', shareable: true, noDelete: true, list: ['number', 'customerId', 'date', 'status', 'total'], title: 'number', group: 'Finance' }),
@@ -129,16 +131,22 @@ const toField = (spec) => (typeof spec === 'string' ? field(spec) : spec);
 const cache = new Map();
 
 /** The full set of resources for one industry. */
-export function buildSchema(industry) {
+export function buildSchema(industry, { stock } = {}) {
   const pack = INDUSTRIES[industry] || INDUSTRIES.general;
-  if (cache.has(pack.slug)) return cache.get(pack.slug);
+  const withStock = typeof stock === 'boolean' ? stock : STOCK_DEFAULT.has(pack.slug);
+  const key = `${pack.slug}:${withStock ? 1 : 0}`;
+  if (cache.has(key)) return cache.get(key);
   const out = core(pack);
   if (pack.noProducts) delete out.products;
-  for (const m of pack.modules) {
+  const have = new Set(pack.modules.map((m) => m.key));
+  const modules = withStock
+    ? [...pack.modules, ...(pack.noProducts ? [] : STOCK_MODULES.filter((m) => !have.has(m.key)))]
+    : pack.modules.filter((m) => !STOCK_KEYS.has(m.key));
+  for (const m of modules) {
     const fields = m.fields.map(toField);
     out[m.key] = {
       label: m.label, one: m.one, icon: m.icon || 'calendar', read: GROUPS.all, write: GROUPS[m.write || 'front'], fields,
-      title: fields[0].name, list: fields.slice(0, 5).map((f) => f.name), group: 'Industry',
+      title: fields[0].name, list: fields.filter((f) => f.type !== 'items').slice(0, 5).map((f) => f.name), group: m.group || 'Industry',
       board: m.board, clash: m.clash, alert: m.alert, managed: m.managed, number: m.number,
     };
   }
@@ -149,7 +157,7 @@ export function buildSchema(industry) {
     const number = def.fields.find((f) => f.name === 'number');
     if (number) number.readOnly = true;
   }
-  cache.set(pack.slug, out);
+  cache.set(key, out);
   return out;
 }
 
@@ -181,6 +189,11 @@ export function validate(def, input, { partial = false } = {}) {
     } else if (f.type === 'lines') {
       if (!Array.isArray(v) || v.length > 200) return { error: `${f.label} is invalid` };
       v = v.map((x) => String(x).slice(0, 1000));
+    } else if (f.type === 'gstin' || f.type === 'pan') {
+      if (typeof v !== 'string') return { error: `${f.label} is invalid` };
+      v = cleanId(v);
+      const problem = idProblem(f.type, v);
+      if (problem) return { error: problem };
     } else {
       if (typeof v !== 'string' && typeof v !== 'number') return { error: `${f.label} is invalid` };
       v = String(v).trim();

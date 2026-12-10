@@ -343,3 +343,90 @@ export function Exams() {
     </>
   );
 }
+
+/* ---------- class register: fees, attendance and marks, class by class ---------- */
+
+const pct = (part, whole) => (whole ? Math.round((part / whole) * 1000) / 10 : null);
+
+export function ClassRegister() {
+  const people = useItems('customers');
+  const attendance = useItems('attendance');
+  const marks = useItems('marks');
+  const exams = useItems('exams');
+  const fees = useItems('fees');
+  const [open, setOpen] = useState('');
+  const [q, setQ] = useState('');
+  const since = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  const maxOf = Object.fromEntries(exams.items.map((e) => [e.id, Number(e.maxMarks) || 100]));
+
+  // One row per student: dues, last-30-day attendance and average marks.
+  const stats = (p) => {
+    const days = attendance.items.filter((a) => a.customerId === p.id && a.date >= since);
+    const here = days.filter((a) => a.status === 'present' || a.status === 'late').length;
+    const scored = marks.items.filter((m) => m.customerId === p.id && m.score !== '' && m.score !== undefined);
+    const got = sum(scored, (m) => m.score);
+    const outOf = sum(scored, (m) => maxOf[m.examId] || 100);
+    const due = sum(fees.items.filter((f) => f.customerId === p.id && f.status === 'due'), (f) => f.amount);
+    return { attendance: pct(here, days.length), marks: pct(got, outOf), due };
+  };
+  const rows = people.items.map((p) => ({ p, ...stats(p) }));
+  const groups = [...new Set(rows.map((r) => r.p.batch || 'No class set'))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const avg = (list, k) => { const v = list.map((r) => r[k]).filter((x) => x !== null); return v.length ? Math.round((v.reduce((s, x) => s + x, 0) / v.length) * 10) / 10 : null; };
+  const shown = rows.filter((r) => (r.p.batch || 'No class set') === open && (!q || JSON.stringify(r.p).toLowerCase().includes(q.toLowerCase())))
+    .sort((a, b) => String(a.p.rollNo || a.p.name).localeCompare(String(b.p.rollNo || b.p.name), undefined, { numeric: true }));
+  const loading = people.loading || attendance.loading || marks.loading || fees.loading;
+  const exportClass = () => download(`${open}-${today()}.csv`, toCsv(shown.map((r) => ({ rollNo: r.p.rollNo || '', name: r.p.name, guardian: r.p.guardian || '', phone: r.p.guardianPhone || r.p.phone || '', feesDue: r.due, attendancePct: r.attendance ?? '', marksPct: r.marks ?? '' })),
+    ['rollNo', 'name', 'guardian', 'phone', 'feesDue', 'attendancePct', 'marksPct'].map((name) => ({ name, label: label(name) }))));
+
+  return (
+    <>
+      <div className="page-head">
+        <h1>{open || 'Class register'}</h1>
+        <div className="head-actions">
+          {open && <button className="b ghost" onClick={exportClass}>Export class</button>}
+          {open ? <button className="b ghost" onClick={() => { setOpen(''); setQ(''); }}>All classes</button> : <Link className="b primary" to="/app/r/customers/new">Add student</Link>}
+        </div>
+      </div>
+      <p className="muted">Attendance is the last 30 days. Marks are the average across all exams entered. Set each student's class on their record.</p>
+      <State loading={loading && !people.items.length} error={people.error} onRetry={people.reload}>
+        {!open ? (
+          <div className="class-grid">
+            {groups.map((g) => {
+              const list = rows.filter((r) => (r.p.batch || 'No class set') === g);
+              const due = sum(list, (r) => r.due);
+              return (
+                <button key={g} className="card class-card" onClick={() => setOpen(g)}>
+                  <h2>{g}</h2>
+                  <dl>
+                    <div><dt>Students</dt><dd>{list.length}</dd></div>
+                    <div><dt>Fees due</dt><dd className={due > 0 ? 'late' : ''}>{inr(due)}</dd></div>
+                    <div><dt>Attendance</dt><dd>{avg(list, 'attendance') ?? '–'}{avg(list, 'attendance') !== null && '%'}</dd></div>
+                    <div><dt>Marks</dt><dd>{avg(list, 'marks') ?? '–'}{avg(list, 'marks') !== null && '%'}</dd></div>
+                  </dl>
+                </button>
+              );
+            })}
+            {!groups.length && <p className="empty">Add or <Link to="/app/x/import">import</Link> students, with a class for each, to see them here.</p>}
+          </div>
+        ) : (
+          <>
+            <div className="toolbar"><input type="search" placeholder="Search this class…" aria-label="Search this class" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+            <ul className="rows">
+              <li className="row head" aria-hidden="true"><span>Student</span><span>Fees due</span><span>Attendance</span><span>Marks</span><span /></li>
+              {shown.map((r) => (
+                <li key={r.p.id} className="row">
+                  <span data-label="Student"><Link to={`/app/r/customers/${r.p.id}`}>{r.p.rollNo ? `${r.p.rollNo}. ` : ''}{r.p.name}</Link>{r.p.guardian ? <small className="muted"> · {r.p.guardian}</small> : null}</span>
+                  <span data-label="Fees due" className={r.due > 0 ? 'late' : ''}>{r.due > 0 ? inr(r.due) : 'Clear'}</span>
+                  <span data-label="Attendance" className={r.attendance !== null && r.attendance < 75 ? 'late' : ''}>{r.attendance === null ? '–' : `${r.attendance}%`}</span>
+                  <span data-label="Marks">{r.marks === null ? '–' : `${r.marks}%`}</span>
+                  <span className="row-end"><ContactActions compact contact={{ ...r.p, phone: r.p.guardianPhone || r.p.phone }} links={{ customerId: r.p.id }} /></span>
+                </li>
+              ))}
+            </ul>
+            <p className="muted">Quick links: <Link to="/app/x/attendance">Mark attendance</Link> · <Link to="/app/x/exams">Enter marks</Link> · <Link to="/app/x/fees">Raise or collect fees</Link></p>
+          </>
+        )}
+      </State>
+    </>
+  );
+}

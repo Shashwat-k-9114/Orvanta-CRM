@@ -130,16 +130,34 @@ test('plans limit seats and features; the platform activates and suspends', asyn
   assert.equal(row.state, 'trial');
   assert.equal((await a.platform.ok('GET', 'r/leads')).items.length, 1, 'signup lands in our own pipeline');
 
-  await a.platform.ok('PUT', `platform/tenants/${row.id}`, { trialEnds: '2000-01-01' });
-  assert.equal((await t.ok('GET', 'me')).entitlement.plan, 'free');
-  assert.equal((await t('GET', 'audit')).status, 402);
+  // During the trial: Growth features, a few seats.
+  await t.ok('GET', 'audit');
   const staff = (n) => ({ name: 'S', email: `s${n}@t.test`, role: 'sales', password: 'correct-horse-battery' });
   await t.ok('POST', 'users', staff(1));
-  assert.equal((await t('POST', 'users', staff(2))).status, 402);
 
-  await t.ok('POST', 'org/plan', { plan: 'growth', seats: 5, cycle: 'annual' });
+  // Trial over and nothing paid: read-only, but the data can still be read and exported, and the plan chosen.
+  await a.platform.ok('PUT', `platform/tenants/${row.id}`, { trialEnds: '2000-01-01' });
+  const me = await t.ok('GET', 'me');
+  assert.equal(me.entitlement.state, 'expired');
+  assert.equal(me.entitlement.readOnly, true);
+  assert.equal((await t('POST', 'r/tasks', { title: 'x' })).status, 402);
+  assert.equal((await t('POST', 'users', staff(2))).status, 402);
+  await t.ok('GET', 'r/leads');
+  await t.ok('GET', 'export');
+  // Website enquiries still arrive so nothing is lost.
+  await a.client().ok('POST', `public/lead/${me.org.publicKey}`, { name: 'Late enquiry', phone: '9000000001' }, { origin: 'https://elsewhere.test' });
+
+  await t.ok('POST', 'org/plan', { plan: 'growth', seats: 5, extraStorageGb: 3, cycle: 'annual' });
   assert.equal((await a.platform.ok('GET', 'platform/overview')).tenants[0].requested.plan, 'growth');
-  await a.platform.ok('PUT', `platform/tenants/${row.id}`, { plan: 'growth', seats: 5, paidUntil: '2099-01-01' });
+  const activated = await a.platform.ok('PUT', `platform/tenants/${row.id}`, { plan: 'growth', seats: 5, extraStorageGb: 3, paidUntil: '2099-01-01' });
+  assert.ok(activated.invoice, 'activation raises our invoice');
+  const ours = (await a.platform.ok('GET', 'r/invoices')).items.find((i) => i.number === activated.invoice);
+  assert.equal(ours.status, 'paid');
+  assert.equal(ours.totals.subtotal, 899 * 5 * 12 + 3 * 20 * 12);
+  assert.equal(ours.totals.gst, 0, 'no GST before we are registered');
+  const paid = await t.ok('GET', 'me');
+  assert.equal(paid.entitlement.state, 'active');
+  assert.equal(paid.entitlement.storageMb, (5 * 5 + 3) * 1024);
   await t.ok('POST', 'users', staff(2));
   await t.ok('GET', 'audit');
   assert.ok((await a.platform.ok('GET', 'platform/overview')).metrics.mrrInr > 0);
@@ -158,10 +176,19 @@ test('public lead forms, cross-site writes and pricing arithmetic', async () => 
 
   const q = quotePrice(DEFAULT_PRICING, { plan: 'growth', seats: 10, cycle: 'annual' });
   assert.equal(q.subtotal, 899 * 10 * 12 * 0.92);
-  assert.equal(q.total, q.subtotal);
-  assert.equal(quotePrice({ ...DEFAULT_PRICING, taxPct: 18 }, { plan: 'growth', seats: 10 }).total, Math.round(q.subtotal * 118) / 100);
+  assert.equal(q.total, q.subtotal, 'no GST until registered');
+  const same = quotePrice(DEFAULT_PRICING, { plan: 'growth', seats: 10, gst: { registered: true, sellerState: '06', buyerState: '06' } });
+  assert.equal(same.tax, Math.round(q.subtotal * 18) / 100);
+  assert.equal(same.cgst + same.sgst, same.tax);
+  assert.equal(same.igst, 0);
+  const other = quotePrice(DEFAULT_PRICING, { plan: 'growth', seats: 10, gst: { registered: true, sellerState: '06', buyerState: '27' } });
+  assert.equal(other.igst, other.tax);
+  assert.equal(other.cgst, 0);
+  assert.equal(quotePrice(DEFAULT_PRICING, { plan: 'growth', seats: 10, currency: 'usd', gst: { registered: true } }).tax, 0, 'exports are zero-rated');
+  assert.equal(quotePrice(DEFAULT_PRICING, { plan: 'starter', seats: 2, extraStorageGb: 10, cycle: 'monthly' }).storage, 10 * 20 * 1.25);
   assert.ok(quotePrice(DEFAULT_PRICING, { cycle: 'monthly' }).perUserMonth > quotePrice(DEFAULT_PRICING, { cycle: 'annual' }).perUserMonth);
-  assert.equal(quotePrice(DEFAULT_PRICING, { plan: 'free', seats: 50 }).users, 2);
+  assert.equal(quotePrice(DEFAULT_PRICING, { plan: 'starter', seats: 50 }).users, 10);
+  assert.equal(DEFAULT_PRICING.plans.free, undefined, 'there is no free plan');
 
   // the public price list hides coupons and the calculator must still work with it
   const published = await a.client().ok('GET', 'public/pricing');

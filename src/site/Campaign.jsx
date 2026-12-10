@@ -71,7 +71,7 @@ export function IndustryCampaign({ slug, cta, form }) {
             <p className="lede">{BRAND.name} for {lower(p.name)}. {p.headline} A ranked list every morning, with the message already written.</p>
             <ul className="ticks">{productFacts(slug).slice(0, 3).map(([k, v]) => <li key={k}><Icon n="check" size={18} /><span><b>{k}:</b> {v}</span></li>)}</ul>
             <div className="actions"><Link to={`/signup?industry=${slug}`} className="btn">Start free trial</Link><a href="#try" className="btn ghost-light">Try the app here</a></div>
-            <p className="under">Free for {DEFAULT_PRICING.plans.free.maxUsers} users. Paid from {money(DEFAULT_PRICING.plans.starter.inr)} per user per month.</p>
+            <p className="under">{DEFAULT_PRICING.trialDays}-day free trial, no card. Then from {money(DEFAULT_PRICING.plans.starter.inr)} per user per month.</p>
           </div>
           <Scene3D key={slug} slug={slug} />
         </div>

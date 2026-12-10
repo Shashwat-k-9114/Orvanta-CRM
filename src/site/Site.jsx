@@ -130,7 +130,7 @@ const Faq = () => <div className="faq">{FAQS.map(([q, a]) => <details key={q}><s
 const Cta = () => (
   <section className="cta">
     <div className="wrap cta-in">
-      <div><h2>Start with tomorrow morning.</h2><p>{DEFAULT_PRICING.trialDays} days of everything in Growth, then free for up to {DEFAULT_PRICING.plans.free.maxUsers} users. No card needed.</p></div>
+      <div><h2>Start with tomorrow morning.</h2><p>{DEFAULT_PRICING.trialDays} days of everything in Growth, free. No card needed. Then pay per user.</p></div>
       <div className="actions"><Link to="/signup" className="btn big">Start free</Link><Link to="/contact" className="btn ghost-light big">Talk to sales</Link></div>
     </div>
   </section>
@@ -173,19 +173,19 @@ function Pricing() {
                 <h3>{p.name}</h3>
                 <p>{p.blurb}</p>
                 <div className="price">{money(q.perUserMonth, currency)}<small>/user/month</small></div>
-                <p className="total">{key === 'free' ? `Up to ${p.maxUsers} users` : tooMany ? `Up to ${p.maxUsers} users` : `${money(q.subtotal, currency)} per ${cycle === 'annual' ? 'year' : 'month'}${currency === 'inr' && pricing.taxPct ? ' + GST' : ''}${q.volumePct ? `, ${q.volumePct}% off` : ''}`}</p>
+                <p className="total">{tooMany ? `Up to ${p.maxUsers} users` : `${money(q.subtotal, currency)} per ${cycle === 'annual' ? 'year' : 'month'}${currency === 'inr' ? ' + GST' : ''}${q.volumePct ? `, ${q.volumePct}% off` : ''}`}</p>
                 <ul>
-                  <li>{p.records.toLocaleString('en-IN')} records</li>
-                  <li>{p.storageMb >= 1024 ? `${p.storageMb / 1024} GB` : `${p.storageMb} MB`} file storage</li>
+                  <li>{p.storageGbPerUser} GB storage per user ({seats * p.storageGbPerUser} GB for {seats})</li>
+                  <li>{p.recordsPerUser.toLocaleString('en-IN')} records per user</li>
                   <li>All industry modules</li>
                   {p.features.map((f) => <li key={f}>{FEATURE_LABELS[f]}</li>)}
                 </ul>
-                <Link to={tooMany && key !== 'free' ? '/contact' : '/signup'} className={`btn${p.popular ? '' : ' ghost'}`}>{key === 'free' ? 'Start free' : `Try ${p.name}`}</Link>
+                <Link to={tooMany ? '/contact' : '/signup'} className={`btn${p.popular ? '' : ' ghost'}`}>{tooMany ? 'Talk to us' : `Try ${p.name} free`}</Link>
               </article>
             );
           })}
         </div>
-        <p className="fine">More than {pricing.plans.business.maxUsers.toLocaleString('en-IN')} users, or need something bespoke? <Link to="/contact">Talk to us</Link>. Extra storage: {money(pricing.addons.storage[currency], currency)} per 5 GB per month.</p>
+        <p className="fine">More than {pricing.plans.business.maxUsers.toLocaleString('en-IN')} users, or need something bespoke? <Link to="/contact">Talk to us</Link>. Extra storage: {money(pricing.storage[currency], currency)} per GB per month. {currency === 'inr' ? 'Prices exclude 18% GST.' : 'Customers outside India pay no GST.'} Every plan starts with a {pricing.trialDays}-day free trial.</p>
       </Section>
       <Section tone="soft" title="Questions, answered."><Faq /></Section>
       <Cta />
@@ -296,7 +296,7 @@ function Share() {
           <tbody>{doc.items.map((i, n) => <tr key={n}><td>{i.desc}</td><td>{i.qty}</td><td>{rs(i.price)}</td><td>{rs(i.qty * i.price)}</td></tr>)}</tbody>
         </table>
         <dl>
-          {[['Subtotal', doc.totals.subtotal], ['Discount', -doc.totals.discount], ['CGST', doc.totals.cgst], ['SGST', doc.totals.sgst], ['IGST', doc.totals.igst], ['Round off', doc.totals.roundOff]].filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{rs(v)}</dd></div>)}
+          {[['Subtotal', doc.totals.subtotal], [doc.totals.discountPct ? `Discount (${doc.totals.discountPct}%)` : 'Discount', -doc.totals.discount], ['CGST', doc.totals.cgst], ['SGST', doc.totals.sgst], ['IGST', doc.totals.igst], ['Round off', doc.totals.roundOff]].filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{rs(v)}</dd></div>)}
           <div className="grand"><dt>Total</dt><dd>{rs(doc.totals.total)}</dd></div>
         </dl>
         {(seller.upiId || seller.bankDetails) && <p>Pay to: {[seller.upiId, seller.bankDetails].filter(Boolean).join(', ')}</p>}

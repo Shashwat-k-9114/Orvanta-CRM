@@ -1,13 +1,19 @@
 // All record access goes through store(db, org), so every query is scoped to one organisation.
 import { buildSchema } from '../shared/schema.js';
-import { DEFAULT_PRICING, entitlement } from '../shared/pricing.js';
+import { stockOn } from '../shared/specialist.js';
+import { DEFAULT_PRICING, entitlement, READ_ONLY_MESSAGE } from '../shared/pricing.js';
 import { computeTotals, fyLabel } from '../shared/money.js';
 import { now, uid, fail } from './util.js';
 
 export async function loadPricing(db) {
   const row = db && await db.one("SELECT data FROM settings WHERE key = 'pricing'");
   const over = row ? JSON.parse(row.data) : {};
-  return { ...DEFAULT_PRICING, ...over, plans: Object.fromEntries(Object.entries(DEFAULT_PRICING.plans).map(([k, p]) => [k, { ...p, ...over.plans?.[k] }])) };
+  // Only known keys are taken from saved prices, so prices saved before a change of model cannot break it.
+  const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj?.[k] !== undefined).map((k) => [k, obj[k]]));
+  const plans = Object.fromEntries(Object.entries(DEFAULT_PRICING.plans).map(([k, p]) => [k, { ...p, ...pick(over.plans?.[k], ['name', 'inr', 'usd', 'maxUsers', 'recordsPerUser', 'storageGbPerUser', 'blurb', 'popular']) }]));
+  const storage = over.storage && Number.isFinite(over.storage.inr) ? over.storage : DEFAULT_PRICING.storage;
+  const trial = over.trial?.plan && plans[over.trial.plan] ? { ...DEFAULT_PRICING.trial, ...over.trial } : DEFAULT_PRICING.trial;
+  return { ...DEFAULT_PRICING, ...pick(over, ['gstRate', 'trialDays', 'graceDays', 'monthlyUplift', 'volume', 'coupons']), plans, storage, trial };
 }
 
 const toRecord = (row) => ({ ...JSON.parse(row.data), id: row.id, createdAt: row.created_at, updatedAt: row.updated_at, ...(row.share_token && { shareToken: row.share_token }) });
@@ -19,7 +25,7 @@ export const audit = (db, orgId, user, action, type, id, summary) =>
 const minutes = (v) => { const [h, m] = String(v).split(':').map(Number); return h * 60 + m; };
 
 export function store(db, org) {
-  const schema = buildSchema(org.industry);
+  const schema = buildSchema(org.industry, { stock: stockOn(org.industry, org.settings) });
 
   const list = async (type) => (await db.all('SELECT * FROM records WHERE org_id = ? AND type = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 5000', org.id, type)).map(toRecord);
   const get = async (type, id) => {
@@ -80,8 +86,11 @@ export function store(db, org) {
   async function create(type, data, user) {
     const def = schema[type];
     const pricing = await loadPricing(db);
+    const allowed = entitlement(org, pricing);
+    // Website enquiries still arrive after a trial ends, so a returning customer is never lost.
+    if (allowed.readOnly && !(type === 'leads' && !user)) fail(402, READ_ONLY_MESSAGE);
     const { n } = await db.one('SELECT COUNT(*) AS n FROM records WHERE org_id = ? AND deleted_at IS NULL', org.id);
-    if (Number(n) >= entitlement(org, pricing).records && !['activities', 'leads'].includes(type)) fail(402, 'Your plan’s record limit is reached. Upgrade to add more.');
+    if (Number(n) >= allowed.records && !['activities', 'leads'].includes(type)) fail(402, 'Your plan’s record limit is reached. Add users or move to a bigger plan to add more.');
     await checkRefs(type, data);
     await checkClash(type, data);
     if (type === 'stockmoves') await adjustStock(data, 1);
@@ -94,7 +103,10 @@ export function store(db, org) {
     return { ...full, id, createdAt: at, updatedAt: at };
   }
 
+  const writable = async () => { if (entitlement(org, await loadPricing(db)).readOnly) fail(402, READ_ONLY_MESSAGE); };
+
   async function update(type, id, patch, user, action = 'update') {
+    await writable();
     const current = await get(type, id);
     if (!current) fail(404, 'Not found');
     await checkRefs(type, patch);
@@ -107,6 +119,7 @@ export function store(db, org) {
   }
 
   async function remove(type, id, user) {
+    await writable();
     const current = await get(type, id);
     if (!current) fail(404, 'Not found');
     if (type === 'stockmoves') await adjustStock(current, -1);

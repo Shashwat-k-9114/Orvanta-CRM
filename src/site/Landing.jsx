@@ -84,7 +84,7 @@ export default function Landing({ faq, cta }) {
           <h1>The CRM that tells your team what to do next</h1>
           <p className="lede">Leads, billing, stock, bookings and collections in one app, with a ranked list every morning and the WhatsApp message already written.</p>
           <div className="actions center"><Link to="/signup" className="btn">Start free trial</Link><Link to="/contact" className="btn ghost-light">Book a demo</Link></div>
-          <p className="under">Free for {DEFAULT_PRICING.plans.free.maxUsers} users. No card needed. Paid plans from {money(DEFAULT_PRICING.plans.starter.inr)} per user per month.</p>
+          <p className="under">{DEFAULT_PRICING.trialDays}-day free trial. No card needed. Then from {money(DEFAULT_PRICING.plans.starter.inr)} per user per month.</p>
         </div>
         <div className="wrap wide hero-app">
           <Sandbox picker />

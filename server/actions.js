@@ -1,9 +1,9 @@
 // Specialist operations: billing, stock, table orders, folios, production and fees.
 import { validate, can, MANAGERS } from '../shared/schema.js';
 import { INDUSTRIES } from '../shared/industries.js';
-import { APPS, FOLIOS } from '../shared/specialist.js';
-import { entitlement } from '../shared/pricing.js';
-import { todayIST, round2 } from '../shared/money.js';
+import { APPS, FOLIOS, appsFor, stockOn } from '../shared/specialist.js';
+import { entitlement, READ_ONLY_MESSAGE } from '../shared/pricing.js';
+import { todayIST, round2, discountAmount } from '../shared/money.js';
 import { json, fail, readJson, uid, now } from './util.js';
 import { store, loadPricing, audit } from './store.js';
 import { OPS } from './ops.js';
@@ -91,7 +91,7 @@ async function payment(api, user, sale, mode, extra = {}) {
 }
 
 /** Creates a bill. Prices include tax; tax is shown only for GST-registered businesses. */
-async function makeBill(api, user, { lines, mode = 'cash', discount = 0, customerId, customerName, source }) {
+async function makeBill(api, user, { lines, mode = 'cash', discount = 0, discountType = 'amount', customerId, customerName, source }) {
   if (!MODES.includes(mode)) fail(400, 'Unknown payment mode');
   if (customerId) {
     const customer = await api.get('customers', customerId);
@@ -100,14 +100,15 @@ async function makeBill(api, user, { lines, mode = 'cash', discount = 0, custome
   }
   if (mode === 'credit' && !customerId) fail(400, 'Choose a customer for a credit bill');
   const gross = round2(lines.reduce((s, l) => s + l.qty * l.price, 0));
-  const off = num(discount || 0, 'Discount', { max: gross });
+  if (!['amount', 'percent'].includes(discountType)) fail(400, 'Discount must be in ₹ or %');
+  const off = discountAmount(gross, num(discount || 0, 'Discount', { max: discountType === 'percent' ? 100 : gross }), discountType);
   const registered = !!JSON.parse(api.org.settings).company?.gstin;
   const fallback = INDUSTRIES[api.org.industry].tax;
   const taxAmount = registered
     ? round2(lines.reduce((s, l) => { const rate = Number(l.gstRate === '' || l.gstRate === undefined ? fallback : l.gstRate); return s + (l.qty * l.price * rate) / (100 + rate); }, 0) * (gross ? (gross - off) / gross : 0))
     : 0;
   const sale = await api.create('sales', {
-    date: todayIST(), customerId: customerId || '', customerName: text(customerName) || 'Walk-in', total: round2(gross - off), taxAmount, discount: off, mode,
+    date: todayIST(), customerId: customerId || '', customerName: text(customerName) || 'Walk-in', total: round2(gross - off), taxAmount, discount: off, ...(discountType === 'percent' && { discountPct: Number(discount) }), mode,
     status: mode === 'credit' ? 'due' : 'paid', source: source || 'counter',
     lines: lines.map(({ gstRate, ...l }) => l),
   }, user);
@@ -283,7 +284,7 @@ Object.assign(HANDLERS, OPS);
 export async function actionRoutes(request, env, { user, org }, name) {
   if (!Object.hasOwn(HANDLERS, name)) fail(404, 'Unknown action');
   const [app, run] = HANDLERS[name];
-  if (app && !(INDUSTRIES[org.industry].apps.includes(app) && APPS[app].roles.includes(user.role))) fail(403, 'Your role or edition does not allow this');
+  if (app && !(appsFor(INDUSTRIES[org.industry], stockOn(org.industry, org.settings)).includes(app) && APPS[app].roles.includes(user.role))) fail(403, 'Your role or edition does not allow this');
   const body = await readJson(request, 60000);
   const api = store(env.db, org);
   const counter = async (key) => (await env.db.one('INSERT INTO counters (org_id, name, value) VALUES (?, ?, 1) ON CONFLICT(org_id, name) DO UPDATE SET value = counters.value + 1 RETURNING value', org.id, key)).value;
@@ -303,7 +304,8 @@ export async function importRecords(request, env, { user, org }, type) {
     const { data, error } = validate(api.schema[type], row);
     if (error) errors.push(`Row ${i + 2}: ${error}`); else good.push(data);
   });
-  const { records } = entitlement(org, await loadPricing(env.db));
+  const { records, readOnly } = entitlement(org, await loadPricing(env.db));
+  if (readOnly) fail(402, READ_ONLY_MESSAGE);
   const { n } = await env.db.one('SELECT COUNT(*) AS n FROM records WHERE org_id = ? AND deleted_at IS NULL', org.id);
   if (Number(n) + good.length > records) fail(402, 'This import would exceed your plan’s record limit');
   for (const data of good) await api.create(type, data, user);

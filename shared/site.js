@@ -27,8 +27,9 @@ export const FEATURES = [
 export const FAQS = [
   ['What is Orvanta?', 'Orvanta is a cloud CRM and operations platform. A shared core handles leads, customers, quotes, orders, invoices, payments, documents and support, and an industry edition adds what your kind of business needs.'],
   ['What makes it different?', 'It is built around Today’s Moves: a short ranked list of what to do now, drawn from your own records by simple rules, with the WhatsApp message already written. Nothing is sent without you.'],
-  ['How much does it cost?', `The Free plan costs nothing for up to 2 users. Paid plans start at ${money(DEFAULT_PRICING.plans.starter.inr)} per user per month, billed annually. No tax is added at present. Larger teams get volume discounts.`],
-  ['Is there a free trial?', `Yes. Every new account gets ${DEFAULT_PRICING.trialDays} days of the Growth plan with no card required, then moves to Free unless you choose a paid plan.`],
+  ['How much does it cost?', `Plans start at ${money(DEFAULT_PRICING.plans.starter.inr)} per user per month, billed annually, plus 18% GST. Each user brings ${DEFAULT_PRICING.plans.starter.storageGbPerUser} to ${DEFAULT_PRICING.plans.business.storageGbPerUser} GB of storage depending on the plan; extra storage is ${money(DEFAULT_PRICING.storage.inr)} per GB per month. Larger teams get volume discounts.`],
+  ['Is there a free trial?', `Yes. Every new account gets ${DEFAULT_PRICING.trialDays} days of the Growth plan with no card required. After that you choose a plan; until you do, your data stays safe and you can still view and export it.`],
+  ['Is GST charged?', 'Yes, 18% GST is added to the subscription: CGST and SGST inside our state, IGST from other states. Add your GSTIN to get a tax invoice and claim input tax credit.'],
   ['Which industries are supported?', `${INDUSTRY_LIST.map((p) => p.name).join(', ')}.`],
   ['Can I use my own logo?', 'Yes. The Business plan puts your logo and colour on the app and on the quotations and invoices your clients see.'],
   ['Do you send WhatsApp messages automatically?', 'No. The buttons open WhatsApp, your SMS app or your email with the message filled in, and record it on the timeline. You press send.'],
@@ -107,9 +108,9 @@ export function pageModel(path) {
     });
   }
   if (path === '/pricing') {
-    return page(`Pricing | ${BRAND.name}`, `Free for 2 users. Paid plans from ${money(DEFAULT_PRICING.plans.starter.inr)} per user per month, with volume discounts and a ${DEFAULT_PRICING.trialDays}-day trial.`, {
+    return page(`Pricing | ${BRAND.name}`, `${DEFAULT_PRICING.trialDays}-day free trial, then from ${money(DEFAULT_PRICING.plans.starter.inr)} per user per month plus GST, with storage per user and volume discounts.`, {
       crumbs: crumbs(['Pricing', path]), ld: [software, faqLd],
-      blocks: [['h1', 'Simple pricing that scales with you'], ['ul', Object.values(DEFAULT_PRICING.plans).map((p) => `${p.name}: ${money(p.inr)} per user per month billed annually, up to ${p.maxUsers} users. ${p.blurb}.`)], ...FAQS.flatMap(([q, a]) => [['h3', q], ['p', a]])],
+      blocks: [['h1', 'Simple pricing that scales with you'], ['ul', Object.values(DEFAULT_PRICING.plans).map((p) => `${p.name}: ${money(p.inr)} per user per month billed annually, plus GST, up to ${p.maxUsers} users, ${p.storageGbPerUser} GB storage per user. ${p.blurb}.`)], ...FAQS.flatMap(([q, a]) => [['h3', q], ['p', a]])],
     });
   }
   const simple = {

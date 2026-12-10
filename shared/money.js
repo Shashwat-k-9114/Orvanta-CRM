@@ -18,7 +18,9 @@ export function computeTotals(doc = {}) {
     cost += qty * num(it.cost);
   }
   subtotal = round2(subtotal);
-  const discount = Math.min(subtotal, Math.max(0, num(doc.discount)));
+  // Discount is a rupee amount, or a percentage of the subtotal when discountType is 'percent'.
+  const discountPct = doc.discountType === 'percent' ? Math.min(100, Math.max(0, num(doc.discount))) : 0;
+  const discount = doc.discountType === 'percent' ? round2((subtotal * discountPct) / 100) : Math.min(subtotal, Math.max(0, num(doc.discount)));
   const taxable = round2(subtotal - discount);
   const gst = round2((taxable * Math.max(0, num(doc.gstRate))) / 100);
   const interState = doc.supplyType === 'inter';
@@ -29,11 +31,17 @@ export function computeTotals(doc = {}) {
   const exact = round2(taxable + gst + tcs);
   const total = Math.round(exact);
   return {
-    subtotal, discount, taxable, gst, cgst, sgst, igst, tcs,
+    subtotal, discount, discountPct, taxable, gst, cgst, sgst, igst, tcs,
     roundOff: round2(total - exact), total,
     cost: round2(cost), margin: round2(taxable - cost),
     marginPct: taxable > 0 ? round2(((taxable - cost) / taxable) * 100) : 0,
   };
+}
+
+/** A bill discount entered as rupees or as a percentage, returned in rupees (never more than the bill). */
+export function discountAmount(gross, discount, type) {
+  const d = Math.max(0, num(discount));
+  return type === 'percent' ? round2((gross * Math.min(100, d)) / 100) : Math.min(gross, d);
 }
 
 export const inr = (v) => '₹' + num(v).toLocaleString('en-IN', { maximumFractionDigits: 2 });

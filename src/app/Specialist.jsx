@@ -3,12 +3,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useParams } from 'react-router-dom';
 import { INDUSTRIES } from '../../shared/industries.js';
+import { appsFor } from '../../shared/specialist.js';
+import { round2, discountAmount } from '../../shared/money.js';
 import { api, useAdmin, useLoad, inr, day, today, label, recordTitle, download, RESOURCES } from './lib';
 import { I, Sheet, State, Badge } from './ui';
 import UpiQr from '../UpiQr';
 import { BRAND } from '../../shared/brand.js';
 import { CameraScanner, useHardwareScanner, findByCode } from './Barcode';
-import { Inventory, Field, Attendance, Exams } from './Operations';
+import { Inventory, Field, Attendance, Exams, ClassRegister } from './Operations';
 
 const MODES = ['cash', 'upi', 'card', 'bank-transfer', 'credit'];
 export const useItems = (type) => {
@@ -62,7 +64,7 @@ export function Receipt({ sale, onClose }) {
         <thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead>
         <tbody>{sale.lines.map((l, i) => <tr key={i}><td>{l.desc}</td><td>{l.qty}</td><td>{inr(l.price)}</td><td>{inr(l.qty * l.price)}</td></tr>)}</tbody>
       </table>
-      {sale.discount > 0 && <p className="r">Discount −{inr(sale.discount)}</p>}
+      {sale.discount > 0 && <p className="r">Discount{sale.discountPct ? ` (${sale.discountPct}%)` : ''} −{inr(sale.discount)}</p>}
       <p className="r total">Total {inr(sale.total)}</p>
       {sale.taxAmount > 0 && <p className="r">Includes GST {inr(sale.taxAmount)} (CGST {inr(sale.taxAmount / 2)} + SGST {inr(sale.taxAmount / 2)})</p>}
       <p>{sale.status === 'due' ? 'Payment due' : `Paid by ${sale.mode === 'upi' ? 'UPI' : label(sale.mode).toLowerCase()}`}</p>
@@ -168,6 +170,21 @@ function CartLines({ cart, notes }) {
 
 /* ---------- billing counter ---------- */
 
+/** Discount as rupees or a percentage, with the rupee value shown for a percentage. */
+export function DiscountInput({ value, type, onValue, onType, gross }) {
+  const off = discountAmount(gross, value, type);
+  return (
+    <div className="discount">
+      <label>Discount<input type="number" min="0" max={type === 'percent' ? 100 : undefined} step="any" value={value} onChange={(e) => onValue(e.target.value)} /></label>
+      <div className="seg" role="group" aria-label="Discount in">
+        <button type="button" className={type === 'amount' ? 'on' : ''} aria-pressed={type === 'amount'} onClick={() => onType('amount')}>₹</button>
+        <button type="button" className={type === 'percent' ? 'on' : ''} aria-pressed={type === 'percent'} onClick={() => onType('percent')}>%</button>
+      </div>
+      {type === 'percent' && Number(value) > 0 && <small className="muted">= {inr(off)} off</small>}
+    </div>
+  );
+}
+
 function Counter() {
   const products = useItems('products');
   const customers = useItems('customers');
@@ -175,11 +192,12 @@ function Counter() {
   const [mode, setMode] = useState('cash');
   const [customerId, setCustomerId] = useState('');
   const [discount, setDiscount] = useState('');
+  const [discountType, setDiscountType] = useState('amount');
   const [sale, setSale] = useState(null);
   const [busy, run] = useAction();
-  const total = Math.max(0, cart.total - (Number(discount) || 0));
+  const total = Math.max(0, round2(cart.total - discountAmount(cart.total, discount, discountType)));
   const save = () => run(async () => {
-    setSale(await post('x/sale', { items: cart.lines, mode, customerId, discount }));
+    setSale(await post('x/sale', { items: cart.lines, mode, customerId, discount, discountType }));
     cart.clear(); setDiscount(''); setCustomerId(''); setMode('cash'); products.reload();
   }, 'Bill saved');
   return (
@@ -192,7 +210,7 @@ function Counter() {
             <h2>Bill</h2>
             <CartLines cart={cart} />
             <label>Customer<select value={customerId} onChange={(e) => setCustomerId(e.target.value)}><option value="">Walk-in</option>{customers.items.map((c) => <option key={c.id} value={c.id}>{c.name}{c.phone ? ` · ${c.phone}` : ''}</option>)}</select></label>
-            <label>Discount (₹)<input type="number" min="0" value={discount} onChange={(e) => setDiscount(e.target.value)} /></label>
+            <DiscountInput value={discount} type={discountType} onValue={setDiscount} onType={setDiscountType} gross={cart.total} />
             <p className="grand">{inr(total)}</p>
             <PayPicker total={total} mode={mode} setMode={setMode} />
             <button className="b primary block" disabled={busy || !cart.lines.length} onClick={save}>{busy ? 'Saving…' : mode === 'credit' ? 'Save as credit' : 'Paid, save bill'}</button>
@@ -618,7 +636,7 @@ export function Import() {
   );
 }
 
-const screens = () => ({ counter: Counter, kitchen: Kitchen, stock: Stock, production: Production, fees: Fees, inventory: Inventory, field: Field, attendance: Attendance, exams: Exams });
+const screens = () => ({ counter: Counter, kitchen: Kitchen, stock: Stock, production: Production, fees: Fees, inventory: Inventory, field: Field, attendance: Attendance, exams: Exams, classes: ClassRegister });
 
 export default function SpecialistScreen() {
   const { app } = useParams();
@@ -626,6 +644,6 @@ export default function SpecialistScreen() {
   if (app === 'schedule') return <Schedule />;
   if (app === 'report') return <DayReport />;
   if (app === 'import') return <Import />;
-  const Screen = INDUSTRIES[org.industry].apps.includes(app) && screens()[app];
+  const Screen = appsFor(INDUSTRIES[org.industry], org.modules?.stock).includes(app) && screens()[app];
   return Screen ? <Screen key={app} /> : <p className="empty">This screen is not part of your edition.</p>;
 }

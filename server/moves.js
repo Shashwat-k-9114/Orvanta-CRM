@@ -49,6 +49,7 @@ export async function buildMoves(db, { user, org }) {
   const dueMove = (key, c, amount, what, to, since, links) => add({
     key, kind: 'money', score: 100 + Math.min(60, since) + Math.min(40, amount / 1000),
     title: `Collect ${rs(amount)}${c ? ` from ${c.name}` : ''}`, why: `${what}${since ? ` · waiting ${since} day${since > 1 ? 's' : ''}` : ''}`,
+    hi: { title: `${c ? `${c.name} से ` : ''}${rs(amount)} लेने हैं`, why: `${what}${since ? ` · ${since} दिन से बाकी` : ''}` },
     amount, to, contact: contact(c, links), message: say('due', c, { amount: rs(amount), what }),
   });
   if (money) {
@@ -72,13 +73,14 @@ export async function buildMoves(db, { user, org }) {
     add({
       key: `lead:${l.id}`, kind: 'sales', score: 70 + (l.priority === 'hot' ? 40 : 0) + Math.min(20, late),
       title: `Follow up with ${l.name}`, why: [l.interest, late ? `${late} day${late > 1 ? 's' : ''} overdue` : 'due today'].filter(Boolean).join(' · '),
+      hi: { title: `${l.name} से दोबारा बात करें`, why: [l.interest, late ? `${late} दिन की देरी` : 'आज करना है'].filter(Boolean).join(' · ') },
       amount: Number(l.value) || 0, to: `/app/r/leads/${l.id}`, contact: contact(l, { leadId: l.id }), message: say('follow', l, { what: l.interest || 'your enquiry' }),
     });
   }
   for (const q of await of('quotations')) {
     if (q.status !== 'sent' || daysSince(q.updatedAt) < 3) continue;
     const c = person(q.customerId);
-    add({ key: `quote:${q.id}`, kind: 'sales', score: 75, title: `Nudge ${c?.name || 'the client'} on ${q.number}`, why: `Sent ${daysSince(q.updatedAt)} days ago, no answer`, amount: q.total, to: `/app/r/quotations/${q.id}`, contact: contact(c, { customerId: q.customerId }), message: say('follow', c, { what: q.title }) });
+    add({ key: `quote:${q.id}`, kind: 'sales', score: 75, title: `Nudge ${c?.name || 'the client'} on ${q.number}`, why: `Sent ${daysSince(q.updatedAt)} days ago, no answer`, hi: { title: `${q.number} के लिए ${c?.name || 'ग्राहक'} को याद दिलाएँ`, why: `${daysSince(q.updatedAt)} दिन पहले भेजा, जवाब नहीं आया` }, amount: q.total, to: `/app/r/quotations/${q.id}`, contact: contact(c, { customerId: q.customerId }), message: say('follow', c, { what: q.title }) });
   }
 
   // Anything dated that belongs to the trade: appointments to confirm, renewals, expiries.
@@ -96,26 +98,27 @@ export async function buildMoves(db, { user, org }) {
         key: `${type}:${r.id}:${date}`, kind: 'care', score: 60 + (date <= today ? 25 : 0),
         title: def.clash ? `Confirm ${name}` : `${def.one}: ${name}`,
         why: `${def.clash ? `${r[def.clash.start] || ''} ` : `${what} `}${date === today ? 'today' : date === plus(1) ? 'tomorrow' : date}`.trim(),
+        hi: { title: def.clash ? `${name}: पुष्टि करें` : `${def.one}: ${name}`, why: `${def.clash ? `${r[def.clash.start] || ''} ` : `${what} `}${date === today ? 'आज' : date === plus(1) ? 'कल' : date}`.trim() },
         to: `/app/r/${type}/${r.id}`, contact: contact(c, { customerId: r.customerId }), message: say('remind', c, { what, date }),
       });
     }
   }
 
   const low = (await of('products')).filter((p) => p.reorderLevel > 0 && (Number(p.stock) || 0) <= p.reorderLevel);
-  if (low.length) add({ key: `low:${today}`, kind: 'stock', score: 85, title: `Reorder ${low.length} item${low.length > 1 ? 's' : ''}`, why: low.slice(0, 3).map((p) => p.name).join(', '), to: '/app/x/inventory' });
+  if (low.length) add({ key: `low:${today}`, kind: 'stock', score: 85, title: `Reorder ${low.length} item${low.length > 1 ? 's' : ''}`, why: low.slice(0, 3).map((p) => p.name).join(', '), hi: { title: `${low.length} सामान दोबारा मँगाएँ`, why: low.slice(0, 3).map((p) => p.name).join(', ') }, to: '/app/x/inventory' });
   const expiring = (await of('batches')).filter((b) => b.qty > 0 && b.expiry && b.expiry <= plus(30));
-  if (expiring.length) add({ key: `expiry:${today}`, kind: 'stock', score: 82, title: `${expiring.length} batch${expiring.length > 1 ? 'es' : ''} expiring`, why: 'Within 30 days. Sell, return or write off.', to: '/app/r/batches' });
+  if (expiring.length) add({ key: `expiry:${today}`, kind: 'stock', score: 82, title: `${expiring.length} batch${expiring.length > 1 ? 'es' : ''} expiring`, why: 'Within 30 days. Sell, return or write off.', hi: { title: `${expiring.length} बैच की एक्सपायरी पास है`, why: '30 दिन के अंदर। बेचें, लौटाएँ या बट्टे खाते में डालें।' }, to: '/app/r/batches' });
 
   for (const t of await of('tasks')) {
     if (t.status !== 'open' || (t.due && t.due > today)) continue;
-    add({ key: `task:${t.id}`, kind: 'work', score: t.priority === 'high' ? 90 : 55, title: t.title, why: t.due && t.due < today ? 'Overdue task' : 'Task for today', to: `/app/r/tasks/${t.id}` });
+    add({ key: `task:${t.id}`, kind: 'work', score: t.priority === 'high' ? 90 : 55, title: t.title, why: t.due && t.due < today ? 'Overdue task' : 'Task for today', hi: { title: t.title, why: t.due && t.due < today ? 'देरी वाला काम' : 'आज का काम' }, to: `/app/r/tasks/${t.id}` });
   }
   for (const t of await of('tickets')) {
     if (t.status === 'resolved' || !t.due || t.due > today) continue;
-    add({ key: `ticket:${t.id}`, kind: 'care', score: 88, title: `Resolve: ${t.subject}`, why: 'Past its resolve-by date', to: `/app/r/tickets/${t.id}`, contact: contact(person(t.customerId), { customerId: t.customerId }) });
+    add({ key: `ticket:${t.id}`, kind: 'care', score: 88, title: `Resolve: ${t.subject}`, why: 'Past its resolve-by date', hi: { title: `सुलझाएँ: ${t.subject}`, why: 'तय तारीख निकल चुकी है' }, to: `/app/r/tickets/${t.id}`, contact: contact(person(t.customerId), { customerId: t.customerId }) });
   }
   for (const c of customers) {
-    if (c.dob?.slice(5) === today.slice(5)) add({ key: `birthday:${c.id}:${today}`, kind: 'care', score: 40, title: `Wish ${c.name}`, why: 'Birthday today', to: `/app/r/customers/${c.id}`, contact: contact(c, { customerId: c.id }), message: say('wish', c, {}) });
+    if (c.dob?.slice(5) === today.slice(5)) add({ key: `birthday:${c.id}:${today}`, kind: 'care', score: 40, title: `Wish ${c.name}`, why: 'Birthday today', hi: { title: `${c.name} को शुभकामनाएँ दें`, why: 'आज जन्मदिन है' }, to: `/app/r/customers/${c.id}`, contact: contact(c, { customerId: c.id }), message: say('wish', c, {}) });
   }
 
   const states = await db.all('SELECT move_key, state, until FROM moves WHERE org_id = ? AND until >= ?', org.id, today);

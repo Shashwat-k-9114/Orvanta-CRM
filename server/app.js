@@ -1,6 +1,6 @@
 import { BRAND } from '../shared/brand.js';
 import { buildSchema, can, validate, MANAGERS } from '../shared/schema.js';
-import { entitlement } from '../shared/pricing.js';
+import { entitlement, PAID_PLANS, READ_ONLY_MESSAGE } from '../shared/pricing.js';
 import { todayIST } from '../shared/money.js';
 import { json, fail, HttpError, readJson, rateLimit, randomToken, uid, now } from './util.js';
 import { store, audit, loadPricing } from './store.js';
@@ -9,6 +9,8 @@ import { platformRoutes } from './platform.js';
 import { movesRoutes } from './moves.js';
 import { actionRoutes, importRecords, exportAll } from './actions.js';
 import { quotePrice } from '../shared/pricing.js';
+import { stockOn } from '../shared/specialist.js';
+import { cleanId, idProblem, gstState, GST_STATES } from '../shared/taxids.js';
 
 const MAX_FILE = 4 * 1024 * 1024;
 const FILE_TYPES = {
@@ -206,8 +208,9 @@ async function fileRoutes(request, env, { user, org }, id) {
     if (!file || typeof file === 'string') fail(400, 'Choose a file');
     if (file.size > MAX_FILE) fail(413, 'File is larger than 4 MB');
     if (!FILE_TYPES[file.type]) fail(415, 'Upload a PDF, image, Word or Excel file');
-    const { storageMb } = entitlement(org, await loadPricing(env.db));
-    if (await env.files.used(org.id) + file.size > storageMb * 1048576) fail(402, 'Your storage is full. Upgrade or add storage.');
+    const { storageMb, readOnly } = entitlement(org, await loadPricing(env.db));
+    if (readOnly) fail(402, READ_ONLY_MESSAGE);
+    if (await env.files.used(org.id) + file.size > storageMb * 1048576) fail(402, 'Your storage is full. Add storage under Plan & billing.');
     const meta = JSON.parse(form.get('meta') || '{}');
     const data = clean(api.schema.documents, { ...meta, name: meta.name || file.name });
     const fileKey = `${uid()}.${FILE_TYPES[file.type]}`;
@@ -310,7 +313,7 @@ async function dashboard(db, { user, org }) {
 async function search(db, { user, org }, q) {
   const term = q.trim().toLowerCase();
   if (term.length < 2) return [];
-  const schema = buildSchema(org.industry);
+  const schema = buildSchema(org.industry, { stock: stockOn(org.industry, org.settings) });
   const rows = await db.all('SELECT id, type, data FROM records WHERE org_id = ? AND deleted_at IS NULL AND strpos(lower(data), ?) > 0 ORDER BY updated_at DESC LIMIT 200', org.id, term);
   const customers = rows.length ? await store(db, org).list('customers') : [];
   return rows.filter((row) => schema[row.type] && row.type !== 'activities' && can(schema, user.role, row.type, 'read')).slice(0, 30).map((row) => {
@@ -325,17 +328,23 @@ async function search(db, { user, org }, q) {
 async function payTo(db) {
   const us = await platformOrg(db);
   const company = us ? JSON.parse(us.settings).company || {} : {};
-  return { upiId: company.upiId || BRAND.upiId, name: company.legalName || us?.name || BRAND.name, bankDetails: company.bankDetails || '' };
+  return { upiId: company.upiId || BRAND.upiId, name: company.legalName || us?.name || BRAND.name, bankDetails: company.bankDetails || '', gstin: company.gstin || '', state: gstState(company.gstin) || company.state || '' };
 }
 
-async function orgInfo(db, { user, org }) {
+/** GST on a subscription: charged once we are registered; place of supply is the customer's state. */
+export function subscriptionGst(seller, buyerCompany = {}) {
+  return { registered: !!seller.gstin, sellerState: seller.state, buyerState: gstState(buyerCompany.gstin) || buyerCompany.state || '' };
+}
+
+async function orgInfo(db, { user, org }, env) {
   const pricing = await loadPricing(db);
   const settings = JSON.parse(org.settings);
   const e = entitlement(org, pricing);
   return {
     user,
     payTo: await payTo(db),
-    org: { id: org.id, name: org.name, industry: org.industry, publicKey: org.public_key, isPlatform: !!org.is_platform, company: settings.company || {}, brand: e.features.includes('branding') ? settings.brand || {} : {}, planRequest: settings.planRequest || null, trialEnds: org.trial_ends, paidUntil: org.paid_until },
+    storageUsedMb: env?.files ? Math.round((await env.files.used(org.id)) / 104857.6) / 10 : null,
+    org: { id: org.id, name: org.name, industry: org.industry, publicKey: org.public_key, isPlatform: !!org.is_platform, company: settings.company || {}, brand: e.features.includes('branding') ? settings.brand || {} : {}, planRequest: settings.planRequest || null, trialEnds: org.trial_ends, paidUntil: org.paid_until, modules: { stock: stockOn(org.industry, settings) } },
     entitlement: e,
     pricing: { ...pricing, coupons: undefined },
   };
@@ -352,13 +361,23 @@ async function orgRoutes(request, env, current, action) {
 
   if (action === 'plan') {
     const pricing = await loadPricing(db);
-    if (!pricing.plans[body.plan] || body.plan === 'free') fail(400, 'Choose a paid plan');
-    settings.planRequest = { plan: body.plan, seats: Math.min(1000, Math.max(1, Math.floor(Number(body.seats)) || 1)), cycle: body.cycle === 'monthly' ? 'monthly' : 'annual', coupon: text(body.coupon, 30), utr: text(body.utr, 40), at: now() };
-    settings.planRequest.amount = quotePrice(pricing, settings.planRequest).total;
+    if (!PAID_PLANS.includes(body.plan) || !pricing.plans[body.plan]) fail(400, 'Choose a plan');
+    settings.planRequest = { plan: body.plan, seats: Math.min(1000, Math.max(1, Math.floor(Number(body.seats)) || 1)), extraStorageGb: Math.min(10000, Math.max(0, Math.floor(Number(body.extraStorageGb)) || 0)), cycle: body.cycle === 'monthly' ? 'monthly' : 'annual', coupon: text(body.coupon, 30), utr: text(body.utr, 40), at: now() };
+    const quote = quotePrice(pricing, { ...settings.planRequest, gst: subscriptionGst(await payTo(db), settings.company) });
+    Object.assign(settings.planRequest, { amount: quote.total, subtotal: quote.subtotal, gst: quote.tax });
     const us = await platformOrg(db);
-    if (us) await store(db, us).create('tasks', { title: `Upgrade request: ${org.name} wants ${body.plan} × ${settings.planRequest.seats} (${settings.planRequest.cycle})`, due: todayIST(), status: 'open', priority: 'high', notes: `Contact ${user.name} <${user.email}>. Amount ₹${settings.planRequest.amount}.${settings.planRequest.utr ? ` Says paid, UTR ${settings.planRequest.utr}. Check your bank before activating.` : ''}` }, null);
+    if (us) await store(db, us).create('tasks', { title: `Upgrade request: ${org.name} wants ${body.plan} × ${settings.planRequest.seats}${settings.planRequest.extraStorageGb ? ` + ${settings.planRequest.extraStorageGb} GB` : ''} (${settings.planRequest.cycle})`, due: todayIST(), status: 'open', priority: 'high', notes: `Contact ${user.name} <${user.email}>. Amount ₹${settings.planRequest.amount}.${settings.planRequest.utr ? ` Says paid, UTR ${settings.planRequest.utr}. Check your bank before activating.` : ''}` }, null);
   } else {
-    if (body.company) settings.company = Object.fromEntries(['legalName', 'gstin', 'address', 'phone', 'email', 'upiId', 'bankDetails'].map((k) => [k, text(body.company[k], 500)]));
+    if (body.company) {
+      settings.company = Object.fromEntries(['legalName', 'gstin', 'pan', 'state', 'address', 'phone', 'email', 'upiId', 'bankDetails'].map((k) => [k, text(body.company[k], 500)]));
+      if (settings.company.state && !GST_STATES[settings.company.state]) fail(400, 'Choose a state from the list');
+      if (gstState(settings.company.gstin)) settings.company.state = gstState(settings.company.gstin);
+      for (const k of ['gstin', 'pan']) {
+        settings.company[k] = cleanId(settings.company[k]);
+        const problem = idProblem(k, settings.company[k]);
+        if (problem) fail(400, problem);
+      }
+    }
     if (body.brand) {
       if (!entitlement(org, await loadPricing(db)).features.includes('branding')) fail(402, 'White labelling is part of the Business plan');
       const logo = text(body.brand.logo, 500);
@@ -367,6 +386,7 @@ async function orgRoutes(request, env, current, action) {
       if (color && !/^#[0-9a-f]{6}$/i.test(color)) fail(400, 'Use a colour like #5b4bdb');
       settings.brand = { logo, color };
     }
+    if (body.modules && typeof body.modules.stock === 'boolean') settings.modules = { ...settings.modules, stock: body.modules.stock };
     if (body.name !== undefined) await db.run('UPDATE orgs SET name = ? WHERE id = ?', text(body.name, 120) || org.name, org.id);
   }
   await db.run('UPDATE orgs SET settings = ? WHERE id = ?', JSON.stringify(settings), org.id);
@@ -399,7 +419,7 @@ async function route(request, env) {
   if (!current) fail(401, 'Please sign in');
   if (current.org.suspended) fail(403, 'This account is suspended. Contact support.');
 
-  if (a === 'me') return json(await orgInfo(env.db, current));
+  if (a === 'me') return json(await orgInfo(env.db, current, env));
   if (a === 'moves') return movesRoutes(request, env, current);
   if (a === 'x' && method === 'POST') return actionRoutes(request, env, current, b);
   if (a === 'import' && method === 'POST') return importRecords(request, env, current, b);

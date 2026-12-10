@@ -31,7 +31,18 @@ function Value({ type, name, record, lookups }) {
   if (f?.type === 'date') return day(v);
   if (['stage', 'status', 'priority', 'direction', 'docType'].includes(name)) return <Badge v={v} />;
   if (f?.type === 'select') return label(v) || '';
+  if (Array.isArray(v)) return summarise(f, v);
+  if (v && typeof v === 'object') return '';
   return v === 0 ? 0 : v || '';
+}
+
+/** A short text for a list of lines, so a list cell never tries to render raw objects. */
+function summarise(f, rows) {
+  if (f?.type !== 'items') return rows.filter((x) => typeof x !== 'object').join(', ');
+  const name = f.columns.find((c) => c.type !== 'number' && c.type !== 'checkbox')?.key;
+  const qty = f.columns.find((c) => c.key === 'qty') ? 'qty' : null;
+  const parts = rows.slice(0, 3).map((r) => [qty && r[qty] !== undefined ? r[qty] : null, name ? r[name] : null].filter((x) => x !== null && x !== '' && typeof x !== 'object').join(' '));
+  return parts.filter(Boolean).join(', ') + (rows.length > 3 ? ` +${rows.length - 3} more` : '');
 }
 
 const columnLabel = (type, key) => fieldOf(type, key)?.label || { total: 'Total' }[key] || label(key);
@@ -261,6 +272,7 @@ function Totals({ record }) {
   return (
     <div className="stats sticky-total" aria-live="polite">
       <div><small>Subtotal</small><b>{inr(t.subtotal)}</b></div>
+      {t.discount > 0 && <div><small>Discount{t.discountPct ? ` (${t.discountPct}%)` : ''}</small><b>−{inr(t.discount)}</b></div>}
       <div><small>GST</small><b>{inr(t.gst)}</b></div>
       <div><small>Client total</small><b>{inr(t.total)}</b></div>
       <div className="internal"><small>Margin (internal)</small><b className={t.margin < 0 ? 'late' : ''}>{inr(t.margin)} ({t.marginPct}%)</b></div>

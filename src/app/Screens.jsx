@@ -4,8 +4,9 @@ import { Link } from 'react-router-dom';
 import { ROLES, MANAGERS } from '../../shared/schema.js';
 import { INDUSTRIES } from '../../shared/industries.js';
 import { quotePrice, money, FEATURE_LABELS } from '../../shared/pricing.js';
+import { gstState, GST_STATES } from '../../shared/taxids.js';
 import { api, useAdmin, useLoad, inr, day, label, RESOURCES } from './lib';
-import { State, Badge, Sheet, ContactActions } from './ui';
+import { State, Badge, Sheet, ContactActions, TaxIdInput } from './ui';
 import UpiQr from '../UpiQr';
 
 const Panel = ({ title, items, empty, children }) => (
@@ -46,8 +47,6 @@ export function Dashboard() {
   return (
     <>
       <div className="page-head"><h1>Numbers</h1><button className="b ghost" onClick={reload}>Refresh</button></div>
-      {entitlement.state === 'trial' && <p className="card notice">Your free trial runs until {day(org.trialEnds)}. <Link to="/app/billing">Choose a plan</Link></p>}
-      {entitlement.state === 'lapsed' && <p className="card notice">Your subscription has ended and the account is on Free limits. <Link to="/app/billing">Renew</Link></p>}
       <State loading={loading && !d} error={error} onRetry={reload}>
         {d && (
           <>
@@ -149,7 +148,7 @@ export function Team() {
   );
 }
 
-const COMPANY = [['legalName', 'Legal name'], ['gstin', 'GSTIN'], ['address', 'Address'], ['phone', 'Phone'], ['email', 'Email'], ['upiId', 'UPI ID'], ['bankDetails', 'Bank details']];
+const COMPANY = [['legalName', 'Legal name'], ['gstin', 'GSTIN'], ['pan', 'PAN'], ['state', 'State (for GST)'], ['address', 'Address'], ['phone', 'Phone'], ['email', 'Email'], ['upiId', 'UPI ID'], ['bankDetails', 'Bank details']];
 
 export function Settings({ onSignOut }) {
   const { user, org, entitlement, toast, refresh } = useAdmin();
@@ -168,11 +167,20 @@ export function Settings({ onSignOut }) {
           <form className="card" onSubmit={submit(() => send('org', { company }, 'Saved'))}>
             <h2>Business details</h2>
             <p className="muted">Printed on quotations and invoices.</p>
-            {COMPANY.map(([k, l]) => <label key={k}>{l}<input value={company[k] || ''} onChange={(e) => setCompany({ ...company, [k]: e.target.value })} /></label>)}
+            {COMPANY.map(([k, l]) => <label key={k}>{l}{k === 'state' ? <select value={gstState(company.gstin) || company.state || ''} disabled={!!gstState(company.gstin)} onChange={(e) => setCompany({ ...company, state: e.target.value })}><option value="">Choose state</option>{Object.entries(GST_STATES).map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select> : k === 'gstin' || k === 'pan' ? <TaxIdInput kind={k} value={company[k] || ''} onChange={(v) => setCompany({ ...company, [k]: v })} /> : <input value={company[k] || ''} onChange={(e) => setCompany({ ...company, [k]: e.target.value })} />}</label>)}
             <button className="b primary">Save</button>
           </form>
         )}
         <div>
+          {user.role === 'owner' && (
+            <section className="card">
+              <h2>Sections</h2>
+              <label className="check">
+                <input type="checkbox" checked={!!org.modules?.stock} onChange={(e) => send('org', { modules: { stock: e.target.checked } }, e.target.checked ? 'Stock & purchasing switched on' : 'Stock & purchasing switched off')} />
+                <span><b>Stock & purchasing</b><br /><small className="muted">Inventory, purchase orders, goods received and stock counts. Switching it off only hides these sections; nothing is deleted.</small></span>
+              </label>
+            </section>
+          )}
           {user.role === 'owner' && (
             <form className="card" onSubmit={submit(() => send('org', { brand }, 'Branding saved'))}>
               <h2>White label</h2>
@@ -200,11 +208,15 @@ export function Settings({ onSignOut }) {
 }
 
 export function Billing() {
-  const { user, org, pricing, payTo, entitlement, toast, refresh } = useAdmin();
+  const { user, org, pricing, payTo, entitlement, storageUsedMb, toast, refresh } = useAdmin();
   const [utr, setUtr] = useState('');
-  const [choice, setChoice] = useState({ plan: org.planRequest?.plan || 'growth', seats: org.planRequest?.seats || 5, cycle: 'annual', coupon: '' });
-  const q = quotePrice(pricing, choice);
+  const [choice, setChoice] = useState({ plan: org.planRequest?.plan || (pricing.plans[entitlement.plan] ? entitlement.plan : 'growth'), seats: org.planRequest?.seats || Math.max(1, entitlement.seats || 1), extraStorageGb: org.planRequest?.extraStorageGb || 0, cycle: 'annual', coupon: '' });
+  const gst = { registered: !!payTo.gstin, sellerState: payTo.state, buyerState: gstState(org.company.gstin) || org.company.state || '' };
+  const q = quotePrice(pricing, { ...choice, gst });
+  const plan = pricing.plans[choice.plan];
   const set = (k) => (e) => setChoice({ ...choice, [k]: e.target.value });
+  const per = choice.cycle === 'annual' ? 'year' : 'month';
+  const gb = (mb) => (mb >= 1024 ? `${Math.round((mb / 1024) * 10) / 10} GB` : `${mb} MB`);
   async function request(e) {
     e.preventDefault();
     try { await api('org/plan', { method: 'POST', body: { ...choice, utr } }); toast('Request sent. We will be in touch to activate it.'); refresh(); } catch (err) { toast(err.message, true); }
@@ -215,23 +227,33 @@ export function Billing() {
       <div className="stats">
         <div><small>Current plan</small><b>{entitlement.planName}</b></div>
         <div><small>Status</small><b>{label(entitlement.state)}</b></div>
-        <div><small>Seats</small><b>{entitlement.seats}</b></div>
-        <div><small>Storage</small><b>{entitlement.storageMb >= 1024 ? `${Math.round(entitlement.storageMb / 1024)} GB` : `${entitlement.storageMb} MB`}</b></div>
+        <div><small>Users</small><b>{entitlement.seats}</b></div>
+        <div><small>Storage used</small><b>{storageUsedMb ?? 0} MB of {gb(entitlement.storageMb)}</b></div>
         {org.paidUntil && <div><small>Paid until</small><b>{day(org.paidUntil)}</b></div>}
+        {entitlement.state === 'trial' && <div><small>Trial ends</small><b>{day(org.trialEnds)}</b></div>}
       </div>
-      {org.planRequest && <p className="card notice">Requested: {label(org.planRequest.plan)} for {org.planRequest.seats} users, billed {org.planRequest.cycle}. {org.planRequest.utr ? ' We are checking your payment.' : ' Pay below or wait for us to contact you.'}</p>}
+      {org.planRequest && <p className="card notice">Requested: {label(org.planRequest.plan)} for {org.planRequest.seats} users{org.planRequest.extraStorageGb ? ` + ${org.planRequest.extraStorageGb} GB` : ''}, billed {org.planRequest.cycle}. {org.planRequest.utr ? ' We are checking your payment.' : ' Pay below or wait for us to contact you.'}</p>}
       {user.role === 'owner' && !org.isPlatform && (
         <form className="card narrow" onSubmit={request}>
-          <h2>Change plan</h2>
-          <label>Plan<select value={choice.plan} onChange={set('plan')}>{Object.entries(pricing.plans).filter(([k]) => k !== 'free').map(([k, p]) => <option key={k} value={k}>{p.name}, {money(p.inr)} per user per month</option>)}</select></label>
-          <label>Users<input type="number" min="1" value={choice.seats} onChange={set('seats')} /></label>
-          <label>Billing<select value={choice.cycle} onChange={set('cycle')}><option value="annual">Annual</option><option value="monthly">Monthly</option></select></label>
+          <h2>{entitlement.state === 'active' ? 'Change plan' : 'Choose a plan'}</h2>
+          <label>Plan<select value={choice.plan} onChange={set('plan')}>{Object.entries(pricing.plans).map(([k, p]) => <option key={k} value={k}>{p.name}: {money(p.inr)} per user per month, {p.storageGbPerUser} GB per user</option>)}</select></label>
+          <label>Users<input type="number" min="1" max={plan.maxUsers} value={choice.seats} onChange={set('seats')} /></label>
+          <label>Extra storage (GB){' '}<small className="muted">{q.includedGb} GB included; {money(q.storageRate)} per extra GB per month</small><input type="number" min="0" value={choice.extraStorageGb} onChange={set('extraStorageGb')} /></label>
+          <label>Billing<select value={choice.cycle} onChange={set('cycle')}><option value="annual">Annual (best price)</option><option value="monthly">Monthly ({Math.round((pricing.monthlyUplift - 1) * 100)}% more)</option></select></label>
           <label>Coupon code<input value={choice.coupon} onChange={set('coupon')} /></label>
-          <p><b>{money(q.total)}</b> per {choice.cycle === 'annual' ? 'year' : 'month'}{q.tax ? `, including ${money(q.tax)} GST` : ''}{q.volumePct ? `, with a ${q.volumePct}% volume discount` : ''}.</p>
-          <p className="muted">{pricing.plans[choice.plan].features.map((f) => FEATURE_LABELS[f]).join(' · ')}</p>
+          <dl className="quote">
+            <div><dt>{q.users} user{q.users > 1 ? 's' : ''} × {money(q.perUserMonth)} × {q.months} month{q.months > 1 ? 's' : ''}{q.volumePct ? ` (${q.volumePct}% volume discount)` : ''}{q.couponPct ? ` (${q.couponPct}% coupon)` : ''}</dt><dd>{money(q.seatsAmount)}</dd></div>
+            {q.extraGb > 0 && <div><dt>Extra storage, {q.extraGb} GB</dt><dd>{money(q.storage)}</dd></div>}
+            <div><dt>Subtotal</dt><dd>{money(q.subtotal)}</dd></div>
+            {q.tax > 0 && (q.igst ? <div><dt>IGST {q.rate}%</dt><dd>{money(q.igst)}</dd></div> : <><div><dt>CGST {q.rate / 2}%</dt><dd>{money(q.cgst)}</dd></div><div><dt>SGST {q.rate / 2}%</dt><dd>{money(q.sgst)}</dd></div></>)}
+            <div className="grand"><dt>Total per {per}</dt><dd>{money(q.total)}</dd></div>
+          </dl>
+          {!payTo.gstin && <p className="muted">No GST is charged while {payTo.name} is not GST registered.</p>}
+          {payTo.gstin && !org.company.gstin && <p className="muted">Add your GSTIN in Settings to claim input tax credit on this invoice.</p>}
+          <p className="muted">{plan.features.map((f) => FEATURE_LABELS[f]).join(' · ')}</p>
           {payTo.upiId ? (
             <>
-              <UpiQr upiId={payTo.upiId} name={payTo.name} amount={q.total} note={`${org.name} ${choice.plan}`} />
+              <UpiQr upiId={payTo.upiId} name={payTo.name} amount={Math.round(q.total)} note={`${org.name} ${choice.plan}`} />
               <label>UPI reference number (UTR), after paying<input value={utr} onChange={(e) => setUtr(e.target.value)} inputMode="numeric" /></label>
             </>
           ) : payTo.bankDetails ? <p>Pay by bank transfer: {payTo.bankDetails}</p> : null}
@@ -265,7 +287,7 @@ function TenantSheet({ t, pricing, onClose, onSaved }) {
     if (!window.confirm('Reset the owner password? Confirm you are really speaking to them.')) return;
     try { setTemp(await api(`platform/tenants/${t.id}`, { method: 'PUT', body: { resetOwner: true } })); } catch (err) { toast(err.message, true); }
   };
-  const [f, setF] = useState({ plan: t.requested?.plan || (t.plan === 'free' ? 'growth' : t.plan), seats: t.requested?.seats || t.seats, cycle: t.requested?.cycle || t.cycle, currency: t.currency, storageAddons: 0, trialEnds: t.trialEnds || '', paidUntil: t.paidUntil || '', suspended: t.suspended });
+  const [f, setF] = useState({ plan: t.requested?.plan || (pricing.plans[t.plan] ? t.plan : 'growth'), seats: t.requested?.seats || t.seats, cycle: t.requested?.cycle || t.cycle, currency: t.currency, extraStorageGb: t.requested?.extraStorageGb ?? t.extraStorageGb ?? 0, trialEnds: t.trialEnds || '', paidUntil: t.paidUntil || '', suspended: t.suspended });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   const q = quotePrice(pricing, f);
   async function save(e) {
@@ -283,11 +305,11 @@ function TenantSheet({ t, pricing, onClose, onSaved }) {
         <label>Seats<input type="number" min="1" value={f.seats} onChange={set('seats')} /></label>
         <label>Billing<select value={f.cycle} onChange={set('cycle')}><option value="annual">Annual</option><option value="monthly">Monthly</option></select></label>
         <label>Currency<select value={f.currency} onChange={set('currency')}><option value="inr">INR</option><option value="usd">USD</option></select></label>
-        <label>Extra storage packs<input type="number" min="0" value={f.storageAddons} onChange={set('storageAddons')} /></label>
+        <label>Extra storage (GB, beyond {pricing.plans[f.plan]?.storageGbPerUser} GB per user)<input type="number" min="0" value={f.extraStorageGb} onChange={set('extraStorageGb')} /></label>
         <label>Trial ends<input type="date" value={f.trialEnds} onChange={set('trialEnds')} /></label>
         <label>Paid until (set this after you receive payment)<input type="date" value={f.paidUntil} onChange={set('paidUntil')} /></label>
         <label className="inline"><input type="checkbox" checked={f.suspended} onChange={set('suspended')} /> Suspended</label>
-        <p><b>{money(q.total, f.currency)}</b> per {f.cycle === 'annual' ? 'year' : 'month'} at list price</p>
+        <p><b>{money(q.subtotal, f.currency)}</b> per {f.cycle === 'annual' ? 'year' : 'month'} before GST. Setting a later “Paid until” raises an invoice in your Invoices.</p>
         <button className="b primary block">Save</button>
       </form>
     </Sheet>
@@ -313,18 +335,21 @@ function PricingEditor() {
         {Object.entries(value.plans).map(([k, p]) => (
           <div key={k} className="tile">
             <b>{p.name}</b>
-            {k !== 'free' && num(p.inr, (d, v) => { d.plans[k].inr = v; }, '₹ per user/month')}
-            {k !== 'free' && num(p.usd, (d, v) => { d.plans[k].usd = v; }, '$ per user/month')}
+            {num(p.inr, (d, v) => { d.plans[k].inr = v; }, '₹ per user/month')}
+            {num(p.usd, (d, v) => { d.plans[k].usd = v; }, '$ per user/month')}
             {num(p.maxUsers, (d, v) => { d.plans[k].maxUsers = v; }, 'Max users')}
-            {num(p.records, (d, v) => { d.plans[k].records = v; }, 'Records')}
-            {num(p.storageMb, (d, v) => { d.plans[k].storageMb = v; }, 'Storage MB')}
+            {num(p.recordsPerUser, (d, v) => { d.plans[k].recordsPerUser = v; }, 'Records per user')}
+            {num(p.storageGbPerUser, (d, v) => { d.plans[k].storageGbPerUser = v; }, 'GB storage per user')}
           </div>
         ))}
       </div>
       <div className="grid3">
         {num(value.trialDays, (d, v) => { d.trialDays = v; }, 'Trial days')}
-        {num(value.taxPct, (d, v) => { d.taxPct = v; }, 'Tax % (0 until GST registered)')}
+        {num(value.graceDays, (d, v) => { d.graceDays = v; }, 'Grace days after a lapse')}
         {num(value.monthlyUplift, (d, v) => { d.monthlyUplift = v; }, 'Monthly multiplier')}
+        {num(value.storage.inr, (d, v) => { d.storage.inr = v; }, '₹ per extra GB/month')}
+        {num(value.storage.usd, (d, v) => { d.storage.usd = v; }, '$ per extra GB/month')}
+        {num(value.gstRate, (d, v) => { d.gstRate = v; }, 'GST % (charged once your GSTIN is in Settings)')}
       </div>
       <h2>Coupons</h2>
       {coupons.map(([code, c]) => (
@@ -361,7 +386,7 @@ export function Platform() {
           {m && (
             <>
               <div className="stats">
-                {[['Customers', m.tenants], ['Paying', m.paying], ['In trial', m.trials], ['Lapsed', m.lapsed], ['MRR', money(m.mrrInr)], ['ARR', money(m.arrInr)], ['USD MRR', money(m.mrrUsd, 'usd')], ['Paying share', `${m.conversion}%`]]
+                {[['Customers', m.tenants], ['Paying', m.paying], ['In trial', m.trials], ['Trial ended', m.expired], ['Lapsed', m.lapsed], ['MRR', money(m.mrrInr)], ['ARR', money(m.arrInr)], ['USD MRR', money(m.mrrUsd, 'usd')], ['Paying share', `${m.conversion}%`]]
                   .map(([k, v]) => <div key={k}><small>{k}</small><b>{v}</b></div>)}
               </div>
               <ul className="rows">

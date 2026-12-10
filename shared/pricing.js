@@ -1,58 +1,104 @@
 // Plans and the price calculator. The platform console can override any of this without a deploy.
+// Model: a free trial, then a price per user per month plus storage. No free plan.
+// GST: 18% on subscriptions once our own GSTIN is entered in our company settings.
+// CGST + SGST when the customer is in our state, IGST otherwise; USD (export) invoices are zero-rated.
+
 export const DEFAULT_PRICING = {
-  taxPct: 0, // set to 18 in the console once you are GST registered
+  gstRate: 18,
   trialDays: 14,
+  trial: { plan: 'growth', seats: 5, storageGb: 2, records: 5000 },
+  graceDays: 7, // after a paid period ends, full access continues this long while the renewal is sorted out
   monthlyUplift: 1.25, // month-to-month costs 25% more than the annual rate
   plans: {
-    free: { name: 'Free', inr: 0, usd: 0, maxUsers: 2, records: 500, storageMb: 100, features: [], blurb: 'For getting organised' },
-    starter: { name: 'Starter', inr: 499, usd: 7, maxUsers: 10, records: 20000, storageMb: 1024, features: ['export'], blurb: 'For small teams' },
-    growth: { name: 'Growth', inr: 899, usd: 14, maxUsers: 100, records: 200000, storageMb: 5120, features: ['export', 'audit'], blurb: 'For growing businesses', popular: true },
-    business: { name: 'Business', inr: 1699, usd: 26, maxUsers: 1000, records: 2000000, storageMb: 20480, features: ['export', 'audit', 'branding'], blurb: 'For multi-team operations' },
+    starter: { name: 'Starter', inr: 499, usd: 7, maxUsers: 10, recordsPerUser: 5000, storageGbPerUser: 2, features: ['export'], blurb: 'For small teams' },
+    growth: { name: 'Growth', inr: 899, usd: 14, maxUsers: 100, recordsPerUser: 20000, storageGbPerUser: 5, features: ['export', 'audit'], blurb: 'For growing businesses', popular: true },
+    business: { name: 'Business', inr: 1699, usd: 26, maxUsers: 1000, recordsPerUser: 100000, storageGbPerUser: 10, features: ['export', 'audit', 'branding'], blurb: 'For multi-team operations' },
   },
   volume: [{ from: 50, pct: 20 }, { from: 25, pct: 15 }, { from: 10, pct: 8 }], // seat discounts, largest first
-  addons: { storage: { name: 'Extra 5 GB storage', inr: 249, usd: 4, storageMb: 5120 } },
+  storage: { inr: 20, usd: 0.25 }, // extra storage, per GB per month, beyond what the plan includes
   coupons: {}, // CODE: { pct: 20, until: '2027-01-31' }
 };
 
 export const FEATURE_LABELS = { export: 'CSV export', audit: 'Activity audit log', branding: 'Your logo and colours (white label)' };
+export const PAID_PLANS = Object.keys(DEFAULT_PRICING.plans);
 
-/** `cycle` is "annual" or "monthly"; amounts returned are per billing period. */
-export function quotePrice(pricing, { plan = 'growth', seats = 5, cycle = 'annual', currency = 'inr', storageAddons = 0, coupon = '', today = new Date().toISOString().slice(0, 10) } = {}) {
-  const p = pricing.plans[plan] || pricing.plans.free;
+const r2 = (v) => Math.round(v * 100) / 100;
+const planOf = (pricing, plan) => pricing.plans[plan] || pricing.plans.growth || Object.values(pricing.plans)[0];
+
+/**
+ * Who pays GST on a subscription, and how it splits.
+ * `gst` = { registered, sellerState, buyerState } with two-digit GST state codes.
+ * Place of supply is the customer's state; when it is unknown, our own state is used (CGST + SGST).
+ */
+export function gstSplit(pricing, subtotal, currency, gst = {}) {
+  const rate = gst.registered && currency === 'inr' ? Number(pricing.gstRate ?? 18) : 0;
+  const tax = r2((subtotal * rate) / 100);
+  const inter = !!(gst.sellerState && gst.buyerState && gst.sellerState !== gst.buyerState);
+  const cgst = inter ? 0 : r2(tax / 2);
+  return { rate, tax, cgst, sgst: inter ? 0 : r2(tax - cgst), igst: inter ? tax : 0, supplyType: inter ? 'inter' : 'intra' };
+}
+
+/** `cycle` is "annual" or "monthly"; amounts returned are per billing period. `extraStorageGb` is beyond the plan. */
+export function quotePrice(pricing, { plan = 'growth', seats = 5, cycle = 'annual', currency = 'inr', extraStorageGb, storageAddons = 0, coupon = '', gst, today = new Date().toISOString().slice(0, 10) } = {}) {
+  const p = planOf(pricing, plan);
   const users = Math.min(Math.max(1, Math.floor(Number(seats) || 1)), p.maxUsers);
-  const unit = p[currency] * (cycle === 'monthly' ? pricing.monthlyUplift : 1);
   const months = cycle === 'annual' ? 12 : 1;
+  const uplift = cycle === 'monthly' ? pricing.monthlyUplift : 1;
+  const unit = p[currency] * uplift;
   const list = unit * users * months;
   const volumePct = pricing.volume.find((v) => users >= v.from)?.pct || 0;
-  const addons = plan === 'free' ? 0 : Math.max(0, Math.floor(storageAddons)) * pricing.addons.storage[currency] * months;
+  const extraGb = Math.min(100000, Math.max(0, Math.floor(Number(extraStorageGb ?? storageAddons) || 0)));
+  const storageRate = (pricing.storage?.[currency] ?? DEFAULT_PRICING.storage[currency]) * uplift;
+  const storage = r2(extraGb * storageRate * months);
   const code = pricing.coupons?.[String(coupon).trim().toUpperCase()];
   const couponPct = code && (!code.until || code.until >= today) ? code.pct : 0;
-  const afterVolume = list * (1 - volumePct / 100);
-  const subtotal = Math.round((afterVolume * (1 - couponPct / 100) + addons) * 100) / 100;
-  const tax = currency === 'inr' ? Math.round(subtotal * pricing.taxPct) / 100 : 0;
+  const seatsAmount = r2(list * (1 - volumePct / 100) * (1 - couponPct / 100));
+  const subtotal = r2(seatsAmount + storage);
+  const split = gstSplit(pricing, subtotal, currency, gst);
   return {
-    users, months, list: Math.round(list), volumePct, couponPct, addons, subtotal, tax,
-    total: Math.round((subtotal + tax) * 100) / 100,
-    perUserMonth: users ? Math.round(((subtotal - addons) / users / months) * 100) / 100 : 0,
-    monthly: Math.round((subtotal / months) * 100) / 100,
+    users, months, list: Math.round(list), volumePct, couponPct, seatsAmount, extraGb, storage, storageRate: r2(storageRate),
+    includedGb: users * p.storageGbPerUser, subtotal, ...split,
+    total: r2(subtotal + split.tax),
+    perUserMonth: users ? r2(seatsAmount / users / months) : 0,
+    monthly: r2(subtotal / months),
   };
 }
 
-export const money = (v, currency = 'inr') => (currency === 'inr' ? '₹' : '$') + Number(v).toLocaleString(currency === 'inr' ? 'en-IN' : 'en-US', { maximumFractionDigits: 0 });
+export const money = (v, currency = 'inr') => (currency === 'inr' ? '₹' : '$') + Number(v).toLocaleString(currency === 'inr' ? 'en-IN' : 'en-US', { maximumFractionDigits: currency === 'inr' ? 0 : 2 });
 
-/** What an organisation is entitled to right now: paid plan, then trial, then Free. */
+const addDays = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+
+/**
+ * What an organisation may do right now.
+ * active (paid) → grace (a few days after it ends) → lapsed (read-only);
+ * trial → expired (read-only). Read-only accounts can still sign in, view, export and pay.
+ */
 export function entitlement(org, pricing, today = new Date().toISOString().slice(0, 10)) {
-  let plan = 'free';
-  let state = 'free';
-  if (org.is_platform) { plan = 'business'; state = 'internal'; }
-  else if (org.paid_until && org.paid_until >= today) { plan = org.plan; state = 'active'; }
-  else if (org.trial_ends && org.trial_ends >= today) { plan = 'growth'; state = 'trial'; }
-  else if (org.paid_until) state = 'lapsed';
-  const p = pricing.plans[plan] || pricing.plans.free;
-  const seats = org.is_platform ? p.maxUsers : state === 'active' ? org.seats : p.maxUsers === 2 ? 2 : 10;
-  return {
-    plan, state, planName: p.name, seats, records: p.records,
-    storageMb: p.storageMb + (state === 'active' ? org.storage_addons * pricing.addons.storage.storageMb : 0),
-    features: p.features,
-  };
+  const trial = pricing.trial || DEFAULT_PRICING.trial;
+  const gb = 1024;
+  if (org.is_platform) {
+    const p = planOf(pricing, 'business');
+    return { plan: 'business', state: 'internal', planName: p.name, seats: p.maxUsers, records: 1e9, storageMb: 1e6, features: p.features, readOnly: false };
+  }
+  const paid = org.paid_until && pricing.plans[org.plan];
+  const grace = pricing.graceDays ?? DEFAULT_PRICING.graceDays;
+  if (paid && org.paid_until >= today) return paidAccess(org, pricing, 'active');
+  if (paid && addDays(org.paid_until, grace) >= today) return { ...paidAccess(org, pricing, 'grace'), graceEnds: addDays(org.paid_until, grace) };
+  if (!org.paid_until && org.trial_ends && org.trial_ends >= today) {
+    const p = planOf(pricing, trial.plan);
+    return { plan: trial.plan, state: 'trial', planName: `${p.name} trial`, seats: trial.seats, records: trial.records, storageMb: trial.storageGb * gb, features: p.features, readOnly: false };
+  }
+  // Trial over or subscription lapsed: keep the data, stop new work until a plan is chosen.
+  return { plan: 'none', state: org.paid_until ? 'lapsed' : 'expired', planName: 'No active plan', seats: 0, records: 0, storageMb: 0, features: ['export'], readOnly: true };
+
+  function paidAccess(o, pr, state) {
+    const p = planOf(pr, o.plan);
+    const seats = Math.max(1, Number(o.seats) || 1);
+    return {
+      plan: o.plan, state, planName: p.name, seats, records: seats * p.recordsPerUser,
+      storageMb: (seats * p.storageGbPerUser + (Number(o.storage_addons) || 0)) * gb, features: p.features, readOnly: false,
+    };
+  }
 }
+
+export const READ_ONLY_MESSAGE = 'Your free trial or subscription has ended. Your data is safe and you can still view and export it. Choose a plan under Plan & billing to keep working.';

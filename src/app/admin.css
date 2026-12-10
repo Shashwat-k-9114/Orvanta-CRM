@@ -288,3 +288,28 @@ progress { width: 100%; accent-color: var(--green); }
 .report-card { break-after: page; margin-bottom: 30px; }
 .report-card:last-child { break-after: auto; }
 @media print { .noprint { display: none !important; } }
+
+/* GSTIN / PAN inputs */
+.taxid { text-transform: uppercase; letter-spacing: .06em; font-family: 'Geist Mono', ui-monospace, monospace; }
+.taxid[aria-invalid='true'] { border-color: #c8102e; }
+small.bad { color: #c8102e; }
+small.hint { display: block; margin-top: 4px; color: var(--ink-2, #555); }
+label.check { display: flex; gap: 10px; align-items: flex-start; }
+label.check input { margin-top: 4px; }
+.discount { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: end; }
+.discount small { grid-column: 1 / -1; }
+.discount .seg button { min-width: 40px; }
+.class-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.class-card { text-align: left; cursor: pointer; font: inherit; }
+.class-card:hover { border-color: var(--green, #0b7a5f); }
+.class-card dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0 0; }
+.class-card dt { font-size: 12px; color: var(--ink-2, #555); }
+.class-card dd { margin: 0; font-weight: 700; }
+dl.quote { margin: 10px 0; display: grid; gap: 4px; }
+dl.quote > div { display: flex; justify-content: space-between; gap: 12px; }
+dl.quote dt { color: var(--ink-2, #555); }
+dl.quote dd { margin: 0; font-variant-numeric: tabular-nums; }
+dl.quote .grand { border-top: 1px solid var(--rule, #ddd); padding-top: 6px; font-weight: 700; }
+dl.quote .grand dt { color: inherit; }
+.plan-banner { margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; background: #fff7e0; border: 1px solid #f2c230; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.plan-banner.stop { background: #fdecee; border-color: #c8102e; }

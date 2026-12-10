@@ -6,15 +6,15 @@ const mod = (key, label, one, fields, o = {}) => ({ key, label, one, fields, ...
 const rooms = mod('rooms', 'Rooms', 'Room', ['name:t* Room number', 'kind Room type', 'rate:m Nightly rate', 'floor'], { icon: 'home', write: 'ops' });
 const beds = mod('beds', 'Beds', 'Bed', ['name:t* Bed number', 'ward', 'rate:m Rate per day', 'status:free|occupied|cleaning|blocked=free'], { board: 'status', icon: 'home', write: 'ops' });
 const batches = mod('batches', 'Batches & expiry', 'Batch', ['batchNo:t* Batch number', 'productId:>products Item', 'qty:n Quantity', 'expiry:d'], { managed: true, alert: 'expiry', icon: 'clock' });
-const purchases = mod('purchases', 'Goods received', 'Receipt note', ['number', 'date:d', 'vendorId:>vendors Supplier', 'total:m Cost value', items('lines', 'Items', [['desc', 'Item'], ['qty', 'Qty', 'number'], ['cost', 'Unit cost', 'number'], ['batchNo', 'Batch'], ['expiry', 'Expiry']])], { managed: true, number: 'GR', icon: 'truck' });
+const purchases = mod('purchases', 'Goods received', 'Receipt note', ['number', 'date:d', 'vendorId:>vendors Supplier', 'total:m Cost value', items('lines', 'Items', [['desc', 'Item'], ['qty', 'Qty', 'number'], ['cost', 'Unit cost', 'number'], ['batchNo', 'Batch'], ['expiry', 'Expiry']])], { managed: true, number: 'GR', icon: 'truck', group: 'Stock' });
 const fees = mod('fees', 'Fees & dues', 'Fee', ['title:t*', 'customerId:>customers*', 'amount:m*', 'due:d*', 'status:due|paid=due'], { alert: 'due', board: 'status', icon: 'rupee' });
 const tabs = mod('tabs', 'Table orders', 'Table order', ['table:t*', 'status:open|billed|cancelled=open', items('lines', 'Items', [['name', 'Item'], ['qty', 'Qty', 'number'], ['price', 'Rate', 'number'], ['state', 'Kitchen']])], { managed: true, icon: 'file' });
 const tables = mod('tables', 'Tables', 'Table', ['name:t* Table name', 'seats:n', 'area'], { icon: 'home', write: 'ops' });
 const boms = mod('boms', 'Bills of materials', 'Bill of materials', ['title:t* Name', 'productId:>products* Makes', items('components', 'Materials per unit', [['productId', 'Material', 'product'], ['qty', 'Qty per unit', 'number']])], { icon: 'file', write: 'ops' });
 
 const col = (key, label, type = 'text') => ({ key, label, type });
-const purchaseorders = mod('purchaseorders', 'Purchase orders', 'Purchase order', ['number', 'vendorId:>vendors* Supplier', 'date:d', 'expected:d Expected by', 'status:draft|ordered|received|cancelled=draft', { name: 'items', label: 'Items', type: 'items', columns: [col('productId', 'Item', 'product'), col('qty', 'Qty', 'number'), col('cost', 'Unit cost', 'number')] }, 'notes:ta'], { number: 'PO', board: 'status', icon: 'quote', write: 'ops' });
-const adjustments = mod('adjustments', 'Stock counts', 'Stock count', ['note:t Reason', 'productId:>products Item', 'before:n System had', 'counted:n Counted', 'date:d'], { managed: true, icon: 'check' });
+const purchaseorders = mod('purchaseorders', 'Purchase orders', 'Purchase order', ['number', 'vendorId:>vendors* Supplier', 'date:d', 'expected:d Expected by', 'status:draft|ordered|received|cancelled=draft', { name: 'items', label: 'Items', type: 'items', columns: [col('productId', 'Item', 'product'), col('qty', 'Qty', 'number'), col('cost', 'Unit cost', 'number')] }, 'notes:ta'], { number: 'PO', board: 'status', icon: 'quote', write: 'ops', group: 'Stock' });
+const adjustments = mod('adjustments', 'Stock counts', 'Stock count', ['note:t Reason', 'productId:>products Item', 'before:n System had', 'counted:n Counted', 'date:d'], { managed: true, icon: 'check', group: 'Stock' });
 const checkins = mod('checkins', 'Field visits log', 'Field visit', ['person:t Staff member', 'userId:u Account', 'customerId:>customers Visited', 'date:d', 'time', 'outcome', 'orderValue:m Order value', 'lat Latitude', 'lng Longitude', 'accuracy:n GPS accuracy (m)', 'note:ta'], { managed: true, icon: 'map' });
 const targets = mod('targets', 'Sales targets', 'Target', ['month:t* Month (YYYY-MM)', 'userId:u Staff member', 'amount:m* Order target', 'visits:n Visit target'], { icon: 'chart', write: 'ops' });
 
@@ -46,11 +46,30 @@ export const SPECIALIST = {
 };
 
 // Inventory and field sales apply to many trades, so they are listed once here.
-const WITH_INVENTORY = ['general', 'retail', 'restaurant', 'clinic', 'hospital', 'hotel', 'msme', 'manufacturing', 'salon', 'fitness', 'automotive', 'construction', 'education', 'college', 'fieldsales'];
+// Stock & purchasing is on by default for these trades; any business can switch it on or off in Settings.
+const WITH_INVENTORY = ['general', 'retail', 'restaurant', 'clinic', 'hospital', 'hotel', 'msme', 'manufacturing', 'salon', 'fitness', 'automotive', 'construction', 'fieldsales'];
+export const STOCK_DEFAULT = new Set(WITH_INVENTORY);
+export const STOCK_MODULES = [purchases, purchaseorders, adjustments];
+export const STOCK_KEYS = new Set(STOCK_MODULES.map((m) => m.key));
+export const STOCK_APPS = ['inventory', 'stock'];
+
+/** Whether a business has Stock & purchasing switched on: its own choice, else its trade's default. */
+export function stockOn(slug, settings) {
+  let s = settings;
+  if (typeof s === 'string') { try { s = JSON.parse(s); } catch { s = {}; } }
+  const chosen = s?.modules?.stock;
+  return typeof chosen === 'boolean' ? chosen : STOCK_DEFAULT.has(slug);
+}
+
+/** The work screens a business sees, after its Stock & purchasing choice. */
+export function appsFor(pack, stock) {
+  const base = pack.apps || [];
+  return stock ? [...new Set([...base, ...STOCK_APPS])] : base.filter((a) => !STOCK_APPS.includes(a));
+}
 const WITH_FIELD = ['general', 'msme', 'manufacturing', 'startup', 'realestate', 'construction', 'retail', 'fieldsales'];
 const unique = (list) => [...new Set(list)];
 
-SPECIALIST.education = { apps: ['attendance', 'exams', 'fees'], modules: [fees, ...school], extend: { customers: ['rollNo Roll number', 'routeId:>routes Transport route'] } };
+SPECIALIST.education = { apps: ['classes', 'attendance', 'exams', 'fees'], modules: [fees, ...school], extend: { customers: ['rollNo Roll number', 'routeId:>routes Transport route'] } };
 SPECIALIST.college = SPECIALIST.education;
 SPECIALIST.fieldsales = { apps: ['field'] };
 
@@ -76,6 +95,7 @@ export const APPS = {
   kitchen: { label: 'Tables & kitchen', icon: 'case', roles: ['owner', 'manager', 'sales', 'operations'], pitch: 'Take table orders, send them to the kitchen screen and bill the table.' },
   stock: { label: 'Receive stock', icon: 'truck', roles: ['owner', 'manager', 'operations'], pitch: 'Record goods received with batch numbers and expiry; the oldest unexpired batch is sold first.' },
   production: { label: 'Production', icon: 'gear', roles: ['owner', 'manager', 'operations'], pitch: 'Bills of materials, shortage checks and automatic material consumption when you record output.' },
+  classes: { label: 'Class register', icon: 'users', roles: ['owner', 'manager', 'sales', 'operations', 'accounts'], pitch: 'Every class at a glance: students, fees due, attendance and marks, then each student in one row.' },
   fees: { label: 'Collect fees', icon: 'rupee', roles: ['owner', 'manager', 'sales', 'accounts'], pitch: 'Raise fees for every student or member at once, collect and print receipts.' },
 };
 

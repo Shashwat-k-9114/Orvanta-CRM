@@ -52,7 +52,7 @@ test('counter: first-expiry stock, no overselling, no GST until registered, cred
   assert.deepEqual(left, { OLD: 5, SOON: 0, LATER: 2 });
   assert.equal((x.status === 201 ? x : y).body.taxAmount, 0);
 
-  await shop.ok('PUT', 'org', { company: { gstin: '27ABCDE1234F1Z5' } });
+  await shop.ok('PUT', 'org', { company: { gstin: '27ABCPE1234F1ZB' } });
   const buyer = await shop.ok('POST', 'r/customers', { name: 'Regular' });
   const credit = await shop.ok('POST', 'x/sale', { items: [{ productId: item.id, qty: 1 }], mode: 'credit', customerId: buyer.id });
   assert.equal(credit.taxAmount, 18);
