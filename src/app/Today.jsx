@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { api, useAdmin, useLoad, inr, phoneDigits, RESOURCES, can } from './lib';
 import { I, State } from './ui';
 import { useLang } from './i18n';
+import { Knight } from '../site/Knight';
 
 const KINDS = { all: 'Everything', money: 'Money', sales: 'Sales', care: 'People', stock: 'Stock', work: 'Tasks' };
 const greeting = () => {
@@ -110,7 +111,7 @@ export default function Today() {
     <div className="today">
       <section className="today-hero">
         <div>
-          <p>{t(greeting())}, {user.name.split(' ')[0]}</p>
+          <p className="today-greet"><span className="today-mark" aria-hidden="true"><Knight size={18} ink="#ecebd2" eye="#14301f" /></span>{t(greeting())}, {user.name.split(' ')[0]}</p>
           <h1>{!data ? t('Finding your next moves…') : !items.length ? t('All clear. Beautiful.') : stake > 0 ? <><em>{inr(stake)}</em> {t('is waiting to be collected')}</> : <><em>{items.length}</em> {t(items.length > 1 ? 'moves to make today' : 'move to make today')}</>}</h1>
           <div className="hero-chips">
             {data?.collectedWeek !== null && data && <span>{inr(data.collectedWeek)} {t('collected this week')}</span>}

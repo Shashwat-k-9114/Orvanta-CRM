@@ -9,7 +9,7 @@ import { industryModules } from '../../shared/site.js';
 import { MARKET, productFacts } from '../../shared/facts.js';
 import { DEFAULT_PRICING, money } from '../../shared/pricing.js';
 import Scene3D from './Scene3D';
-import { Circuit, Eyebrow, HowItWorks } from './Landing';
+import { Eyebrow, HowItWorks } from './Landing';
 import Sandbox from './Sandbox';
 import { Icon } from './Icons';
 
@@ -63,7 +63,6 @@ export function IndustryCampaign({ slug, cta, form }) {
   return (
     <div className="landing">
       <section className="hero-dark split">
-        <Circuit side="left" />
         <div className="wrap wide split-in">
           <div className="split-copy">
             <nav className="crumb" aria-label="Breadcrumb"><Link to="/industries">Industries</Link><span aria-hidden="true">/</span>{group && <><span>{group.name}</span><span aria-hidden="true">/</span></>}<span aria-current="page">{p.name}</span></nav>

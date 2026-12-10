@@ -377,7 +377,7 @@ p a, .fine a, .prose a { color: var(--brand); text-decoration: underline; text-u
 .toggle button { padding: 7px 14px; font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
 .toggle button + button { border-left: 1px solid var(--ink); }
 .toggle button[aria-pressed="true"] { background: var(--ink); color: #fff; }
-.plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 36px; border: 1px solid var(--line); background: #fff; }
+.plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 36px; border: 1px solid var(--line); background: #fff; }
 .plan { padding: 28px 22px; display: flex; flex-direction: column; gap: 10px; position: relative; }
 .plan + .plan { border-left: 1px solid var(--line); }
 .plan.popular { background: var(--brand-soft); }
@@ -654,7 +654,7 @@ p a, .fine a, .prose a { color: var(--brand); text-decoration: underline; text-u
   .directory, .tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .directory section:not(:nth-child(3n)), .tools article:not(:nth-child(3n)) { border-right: 0; }
   .directory section:nth-child(odd), .tools article:nth-child(odd) { border-right: 1px solid var(--line); }
-  .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .plans { grid-template-columns: minmax(0, 1fr); }
   .plan:nth-child(3) { border-left: 0; }
   .plan:nth-child(n+3) { border-top: 1px solid var(--line); }
   .circuit { opacity: .3; }
@@ -701,3 +701,91 @@ p a, .fine a, .prose a { color: var(--brand); text-decoration: underline; text-u
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 @media print { .noprint { display: none; } .paper-bg { background: #fff; padding: 0; } .paper { border: 0; } }
+
+/* ---------- Knight & board (brand) ---------- */
+:root {
+  --board-dark: #5d7f45;   /* tournament board green */
+  --board-light: #ecebd2;  /* tournament board buff */
+  --board-frame: #0e2216;
+  --brass: #c9a23a;        /* the knight's next square, nothing else */
+}
+
+/* Type: sentence case, no tracked capitals */
+.eyebrow { font-family: var(--sans); font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.eyebrow span::before { width: 10px; height: 10px; opacity: 1; background: linear-gradient(45deg, currentColor 25%, transparent 25% 50%, currentColor 50% 75%, transparent 75%) 0 0 / 5px 5px; border-radius: 1px; }
+.eyebrow span::after { display: none; }
+.btn { font-family: var(--sans); font-size: 15px; font-weight: 600; letter-spacing: 0; text-transform: none; border-radius: 6px; }
+.trades-title { font-family: var(--sans); font-size: 15px; letter-spacing: 0; text-transform: none; color: var(--ink); }
+
+/* Hero */
+.hero-knight { padding: clamp(40px, 5vw, 64px) 0 clamp(48px, 6vw, 80px); }
+.hero-knight::before { background: radial-gradient(50% 60% at 78% 40%, rgba(201, 162, 58, .12), transparent 70%); }
+.hero-split { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 520px); gap: clamp(32px, 5vw, 72px); align-items: center; }
+.hero-split .hero-copy { text-align: left; }
+.hero-split .hero-copy h1 { max-width: 11ch; margin: 0; font-size: clamp(48px, 7.4vw, 104px); line-height: .95; letter-spacing: -.01em; }
+.hero-split .hero-copy .lede { margin: 24px 0 0; max-width: 34em; }
+.hero-split .actions { justify-content: flex-start; margin-top: 30px; }
+.hero-kicker { margin: 0 0 18px; color: var(--board-light); opacity: .8; font-size: 15px; }
+.hero-split .under { margin-top: 14px; }
+
+.kb { margin: 0; width: 100%; max-width: 460px; justify-self: end; }
+.kb-knight svg { display: block; width: 100%; height: 100%; }
+.kb-board { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); aspect-ratio: 1; padding: 10px; background: var(--board-frame); border-radius: 6px; box-shadow: 0 40px 80px -30px rgba(0, 0, 0, .7), inset 0 0 0 1px rgba(236, 235, 210, .08); }
+.kb-sq { position: relative; display: block; }
+.kb-sq.dark { background: var(--board-dark); }
+.kb-sq.light { background: var(--board-light); }
+.kb-sq i { position: absolute; font-style: normal; font: 600 10px/1 var(--sans); opacity: .75; }
+.kb-sq.dark i { color: var(--board-light); }
+.kb-sq.light i { color: var(--board-dark); }
+.kb-rank { top: 3px; left: 4px; }
+.kb-file { bottom: 3px; right: 4px; }
+.kb-sq.done::after { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 0 3px var(--brass); background: rgba(201, 162, 58, .22); }
+.kb-sq.next::after { content: ''; position: absolute; left: 50%; top: 50%; width: 26%; height: 26%; transform: translate(-50%, -50%); border-radius: 50%; background: var(--brass); opacity: .9; animation: kb-pulse 1.4s ease-in-out infinite; }
+@keyframes kb-pulse { 50% { transform: translate(-50%, -50%) scale(1.35); opacity: .55; } }
+.kb-knight { position: absolute; display: block; left: 10px; top: 10px; width: calc((100% - 20px) / 8); height: calc((100% - 20px) / 8); box-sizing: border-box; padding: 3px; transform: translate(calc(var(--x) * 100%), calc(var(--y) * 100%)); transition: transform .62s cubic-bezier(.5, -.45, .3, 1.45); filter: drop-shadow(0 6px 6px rgba(0, 0, 0, .45)); z-index: 2; }
+.kb-knight svg path { stroke: #14301f; stroke-width: 3; paint-order: stroke; }
+
+.kb-moves { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
+.kb-move { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; align-items: baseline; padding: 8px 12px; font-size: 14px; border-radius: 6px; background: rgba(236, 235, 210, .06); border-left: 3px solid rgba(236, 235, 210, .15); opacity: .38; transition: opacity .4s, background .4s; }
+.kb-move.on { opacity: 1; background: rgba(236, 235, 210, .1); }
+.kb-move.on.k-money { border-left-color: #f0645a; }
+.kb-move.on.k-sales { border-left-color: var(--brass); }
+.kb-move.on.k-stock { border-left-color: var(--mint); }
+.kb-note { grid-row: span 2; font: 600 14px/1.4 var(--mono); color: var(--brass); }
+.kb-move b { color: #fff; font-weight: 600; }
+.kb-move small { color: #b9cbc2; }
+.kb figcaption { margin-top: 12px; color: #8fa79b; font-size: 14px; }
+.kb-replay { margin-left: 6px; padding: 0; border: 0; background: none; color: var(--board-light); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.kb-replay:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+
+/* "Try it" band under the hero, with a checkered edge */
+.try-band { position: relative; padding: clamp(56px, 7vw, 88px) 0 clamp(40px, 5vw, 64px); background: var(--forest); color: #fff; border-top: 1px solid rgba(236, 235, 210, .1); }
+.try-band h2 { margin: 0; text-align: center; }
+.try-band .lede { color: #b9cbc2; text-align: center; margin: 12px auto 0; }
+.try-band .hero-app { margin-top: 32px; padding-bottom: 0; }
+
+.trades { position: relative; }
+.trades::before { content: ''; display: block; height: 12px; background: repeating-conic-gradient(var(--board-dark) 0 25%, var(--board-light) 0 50%) 0 0 / 24px 24px; }
+
+.cta { position: relative; }
+.cta::before { content: ''; position: absolute; inset: 0 0 auto; height: 12px; background: repeating-conic-gradient(var(--board-dark) 0 25%, var(--board-light) 0 50%) 0 0 / 24px 24px; }
+
+@media (max-width: 900px) {
+  .hero-split { grid-template-columns: 1fr; }
+  .hero-split .hero-copy h1 { max-width: 12ch; }
+  .kb { max-width: 520px; width: 100%; margin: 0 auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kb-knight { transition: none; }
+  .kb-sq.next::after { animation: none; }
+}
+
+.announce a, .announce .btn { font-family: var(--sans); letter-spacing: 0; text-transform: none; }
+.kb-trail { position: absolute; inset: 10px; width: calc(100% - 20px); height: calc(100% - 20px); pointer-events: none; z-index: 1; }
+.kb-trail path { fill: none; stroke: var(--brass); stroke-width: .06; stroke-dasharray: .14 .12; stroke-linecap: round; stroke-linejoin: round; opacity: .9; }
+.announce a { white-space: nowrap; }
+/* Labels in sentence case, in the text face: the knight is the only ornament */
+.mono-label, .menu-groups h4, .crumb, .art-chat small, .section-tabs a, .facts dt, .toggle button, .plan.popular::before, .foot h3, .sb-switch, .sb-head dt, .sb-sub, .sb-people th {
+  font-family: var(--sans); letter-spacing: 0; text-transform: none;
+}
+.mono-label, .section-tabs a, .foot h3, .menu-groups h4 { font-size: 13px; font-weight: 600; }

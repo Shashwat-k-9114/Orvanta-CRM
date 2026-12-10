@@ -1,1 +1,1 @@
-{"name":"Orvanta","short_name":"Orvanta","start_url":"/app","display":"standalone","background_color": "#ffffff","theme_color": "#0b7a5f","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml"}]}
+{"name":"Orvanta","short_name":"Orvanta","start_url":"/app","display":"standalone","background_color": "#ffffff","theme_color": "#14301f","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml"}]}

@@ -19,7 +19,7 @@ const MSG = {
   }),
   follow: (v) => ({
     en: `Hi ${v.name}, this is ${v.me} from ${v.biz}. Following up on ${v.what}. When would be a good time to talk?`,
-    hi: `नमस्ते ${v.name} जी, मेरा नाम ${v.me} है, ${v.biz} से। ${v.what} के बारे में बात करनी थी। आपको कब समय मिलेगा?`,
+    hi: `नमस्ते ${v.name} जी, मेरा नाम ${v.me} है, ${v.biz} से। ${v.what === 'your enquiry' ? 'आपकी पूछताछ' : v.what} के बारे में बात करनी थी। आपको कब समय मिलेगा?`,
   }),
   remind: (v) => ({
     en: `Hi ${v.name}, a reminder from ${v.biz}: ${v.what} is on ${v.date}. Please reply to confirm.`,

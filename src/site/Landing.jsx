@@ -11,6 +11,7 @@ import Scene3D, { Object3D } from './Scene3D';
 import { Facts, Market } from './Campaign';
 import { Icon } from './Icons';
 import { MockMoves, MockInvoice, MockPipeline, MockOps, MockReports, ProblemArt } from './Mocks';
+import { KnightBoard } from './Knight';
 
 export const Circuit = ({ side }) => (
   <svg className={`circuit ${side}`} viewBox="0 0 220 520" aria-hidden="true">
@@ -77,23 +78,30 @@ export const HowItWorks = () => (
 export default function Landing({ faq, cta }) {
   return (
     <div className="landing">
-      <section className="hero-dark">
-        <Circuit side="left" /><Circuit side="right" />
-        <div className="wrap hero-copy">
-          <Eyebrow light>CRM, billing and operations for India</Eyebrow>
-          <h1>The CRM that tells your team what to do next</h1>
-          <p className="lede">Leads, billing, stock, bookings and collections in one app, with a ranked list every morning and the WhatsApp message already written.</p>
-          <div className="actions center"><Link to="/signup" className="btn">Start free trial</Link><Link to="/contact" className="btn ghost-light">Book a demo</Link></div>
-          <p className="under">{DEFAULT_PRICING.trialDays}-day free trial. No card needed. Then from {money(DEFAULT_PRICING.plans.starter.inr)} per user per month.</p>
+      <section className="hero-dark hero-knight">
+        <div className="wrap wide hero-split">
+          <div className="hero-copy">
+            <p className="hero-kicker">CRM, billing and operations for {Object.keys(INDUSTRIES).length} kinds of Indian business</p>
+            <h1>Always one move ahead.</h1>
+            <p className="lede">Every morning {BRAND.name} reads your own records and lays out your next moves: who to collect from, who to call back, what to reorder. The WhatsApp message is already written. You press send.</p>
+            <div className="actions"><Link to="/signup" className="btn big">Start your free trial</Link><Link to="/contact" className="btn ghost-light big">Book a demo</Link></div>
+            <p className="under">{DEFAULT_PRICING.trialDays} days free, no card. Then from {money(DEFAULT_PRICING.plans.starter.inr)} per user per month.</p>
+          </div>
+          <KnightBoard />
         </div>
-        <div className="wrap wide hero-app">
-          <Sandbox picker />
+      </section>
+
+      <section className="try-band">
+        <div className="wrap wide">
+          <h2>Make a few moves yourself</h2>
+          <p className="lede">Pick a trade and use the real app with sample data. Nothing is saved or sent.</p>
+          <div className="hero-app"><Sandbox picker /></div>
         </div>
       </section>
 
       <section className="trades">
         <div className="wrap framed">
-          <p className="trades-title">Built for {Object.keys(INDUSTRIES).length} kinds of Indian business</p>
+          <p className="trades-title">One board, {Object.keys(INDUSTRIES).length} openings: an edition for each trade</p>
           <div className="trades-grid">
             {GROUPS.flatMap((g) => g.slugs).slice(0, 12).map((s) => <Link key={s} to={`/industries/${s}`}>{INDUSTRIES[s].name}</Link>)}
           </div>

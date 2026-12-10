@@ -130,8 +130,8 @@ const Faq = () => <div className="faq">{FAQS.map(([q, a]) => <details key={q}><s
 const Cta = () => (
   <section className="cta">
     <div className="wrap cta-in">
-      <div><h2>Start with tomorrow morning.</h2><p>{DEFAULT_PRICING.trialDays} days of everything in Growth, free. No card needed. Then pay per user.</p></div>
-      <div className="actions"><Link to="/signup" className="btn big">Start free</Link><Link to="/contact" className="btn ghost-light big">Talk to sales</Link></div>
+      <div><h2>Your move.</h2><p>Tomorrow morning, open a ranked list instead of a notebook. {DEFAULT_PRICING.trialDays} days of everything in Growth, free, no card. Then pay per user.</p></div>
+      <div className="actions"><Link to="/signup" className="btn big">Start your free trial</Link><Link to="/contact" className="btn ghost-light big">Talk to sales</Link></div>
     </div>
   </section>
 );
