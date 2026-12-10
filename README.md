@@ -61,7 +61,9 @@ Tested in Chrome with a simulated scanner and with a printed label fed in as the
 4. **Check the money in your bank or UPI app.** Never activate on the reference number alone.
 5. In **Platform console**, open the business and set **Paid until**.
 
-No tax is charged while `taxPct` is 0. Do not charge GST until you are registered; afterwards set it to 18 in **Platform console → Pricing** and add your GSTIN in Settings. Customer businesses likewise only show GST once they enter a GSTIN.
+Subscriptions carry no GST until you enter **your** GSTIN in Settings; from then on 18% is added automatically (CGST + SGST for customers in your state, IGST for others, none for USD customers, which needs an LUT). Setting a later **Paid until** in the Platform console raises the invoice in your own Invoices. Customer businesses likewise only show GST once they enter a GSTIN. GSTIN (15 characters) and PAN (10) are validated everywhere, including the GSTIN check digit.
+
+There is no free plan: after the trial (Platform console → Pricing) an unpaid account is read-only. Owners can still sign in, export and pay, and website enquiries still arrive.
 
 Ask an accountant early: whether you must register yet (there is a turnover threshold), how to declare this income, and whether your bank allows business receipts on a personal UPI ID.
 

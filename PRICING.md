@@ -4,14 +4,13 @@ Researched December 2026, mostly from third-party articles. Check each vendor's 
 
 ## Ours (per user per month, billed annually, before GST)
 
-| Plan | ₹ | US$ |
-|---|---|---|
-| Free (2 users) | 0 | 0 |
-| Starter | 499 | 7 |
-| Growth | 899 | 14 |
-| Business | 1,699 | 26 |
+| Plan | ₹ | US$ | Storage included |
+|---|---|---|---|
+| Starter | 499 | 7 | 2 GB per user |
+| Growth | 899 | 14 | 5 GB per user |
+| Business | 1,699 | 26 | 10 GB per user |
 
-Month-to-month is 25% higher. Volume discounts: 8% from 10 users, 15% from 25, 20% from 50.
+No free plan: a 14-day Growth trial (5 users, 2 GB, no card), then the account is read-only until it pays. Paid accounts get 7 days' grace after a lapse. Extra storage ₹20 (US$0.25) per GB per month. Month-to-month is 25% higher. Volume discounts: 8% from 10 users, 15% from 25, 20% from 50. GST at 18% is added once our GSTIN is in Settings (CGST+SGST same state, IGST otherwise, none on USD exports).
 
 ## Market
 
