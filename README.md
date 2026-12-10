@@ -125,3 +125,27 @@ Lists load up to 5,000 records of each kind and are filtered in the browser. Add
 - Replace the placeholder email and web address in `shared/brand.js`.
 - This code was adapted from work done for a travel client. Confirm your agreement with them lets you reuse it commercially.
 - Turn on database backups.
+
+## Switching on payments and email
+
+Both are optional. Without these keys the app keeps working: plans are paid by UPI reference and activated by hand, and password resets go through you.
+
+| Vercel environment variable | What it turns on |
+|---|---|
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | "Continue to pay" on Plan & billing creates a Razorpay payment link (UPI, card, netbanking) for the exact price |
+| `RAZORPAY_WEBHOOK_SECRET` | Point a Razorpay webhook for `payment_link.paid` at `https://YOUR-DOMAIN/api/hooks/razorpay`. A paid link activates the plan once, checks the amount, and raises your invoice |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Forgot-password emails, trial-ending emails and the owners' morning email of moves (Growth and Business). Verify your domain in Resend first |
+| `CRON_SECRET` | Lets Vercel Cron call `/api/cron/daily` at 08:00 IST (set in `vercel.json`) |
+| `SITE_URL` | Your live address, used in email links and the Razorpay return page |
+
+## Plans at a glance
+
+| | Starter | Growth | Business |
+|---|---|---|---|
+| Users | up to 10 | up to 100 | up to 1,000 |
+| Storage per user | 2 GB | 5 GB | 10 GB |
+| GSTR-1 export, two-step sign-in, CSV and backup | ✓ | ✓ | ✓ |
+| Activity log, Tally export, morning email | | ✓ | ✓ |
+| Your logo and colours | | | ✓ |
+
+All limits are checked on the server. Lowering seats signs out the newest extra users; an unpaid account becomes read-only.
