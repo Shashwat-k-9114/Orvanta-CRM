@@ -44,7 +44,7 @@ export const STEPS = [
 
 const TRUST = [
   ['shield', 'Your data stays yours', 'Every record belongs to one organisation, and every request is checked against it.'],
-  ['lock', 'Protected sign-in', 'Salted and hashed passwords, secure cookies and slowed repeat attempts.'],
+  ['lock', 'Protected sign-in', 'Salted and hashed passwords, two-step sign-in with an authenticator app, and slowed repeat attempts.'],
   ['users', 'Roles and an audit log', 'Five roles with their own views. Changes are recorded with who made them.'],
   ['download', 'Leave whenever you like', 'Download a full backup at any time, in formats a spreadsheet can open.'],
 ];
@@ -152,7 +152,7 @@ export default function Landing({ faq, cta }) {
           <Eyebrow>Security</Eyebrow>
           <h2 className="center">Plain about what it protects, and how</h2>
           <div className="trust-grid">{TRUST.map(([i, h, p], k) => <article key={h}>{k === 0 ? <Object3D kind="shield" /> : <span className="trust-icon"><Icon n={i} /></span>}<h3>{h}</h3><p>{p}</p></article>)}</div>
-          <p className="fine center">We do not yet hold ISO 27001 or SOC 2 certification, and two-step sign-in is on the way. <Link to="/security">Read the security page</Link></p>
+          <p className="fine center">Two-step sign-in is available to every user. We do not yet hold ISO 27001 or SOC 2 certification. <Link to="/security">Read the security page</Link></p>
         </div>
       </section>
 

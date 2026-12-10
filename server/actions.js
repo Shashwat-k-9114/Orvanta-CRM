@@ -80,6 +80,7 @@ async function cleanLines(api, input) {
       qty: num(raw.qty ?? 1, `Quantity of ${desc}`, { min: 0.001, max: 1e6 }),
       price: num(raw.price ?? product?.price ?? 0, `Rate of ${desc}`),
       gstRate: product?.gstRate,
+      ...(product?.hsn && { hsn: String(product.hsn).slice(0, 8) }),
     });
   }
   return out;
@@ -110,7 +111,8 @@ async function makeBill(api, user, { lines, mode = 'cash', discount = 0, discoun
   const sale = await api.create('sales', {
     date: todayIST(), customerId: customerId || '', customerName: text(customerName) || 'Walk-in', total: round2(gross - off), taxAmount, discount: off, ...(discountType === 'percent' && { discountPct: Number(discount) }), mode,
     status: mode === 'credit' ? 'due' : 'paid', source: source || 'counter',
-    lines: lines.map(({ gstRate, ...l }) => l),
+    // The rate used is kept on each line so GST returns can be prepared from bills later.
+    lines: lines.map(({ gstRate, ...l }) => ({ ...l, ...(registered && { gstRate: Number(gstRate === '' || gstRate === undefined ? fallback : gstRate) }) })),
   }, user);
   if (mode !== 'credit') await payment(api, user, sale, mode);
   return sale;

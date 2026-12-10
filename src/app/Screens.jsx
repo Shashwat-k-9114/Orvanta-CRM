@@ -5,7 +5,8 @@ import { ROLES, MANAGERS } from '../../shared/schema.js';
 import { INDUSTRIES } from '../../shared/industries.js';
 import { quotePrice, money, FEATURE_LABELS } from '../../shared/pricing.js';
 import { gstState, GST_STATES } from '../../shared/taxids.js';
-import { api, useAdmin, useLoad, inr, day, label, RESOURCES } from './lib';
+import { api, useAdmin, useLoad, inr, day, label, download, RESOURCES } from './lib';
+import qrcode from 'qrcode-generator';
 import { State, Badge, Sheet, ContactActions, TaxIdInput } from './ui';
 import UpiQr from '../UpiQr';
 
@@ -150,6 +151,58 @@ export function Team() {
 
 const COMPANY = [['legalName', 'Legal name'], ['gstin', 'GSTIN'], ['pan', 'PAN'], ['state', 'State (for GST)'], ['address', 'Address'], ['phone', 'Phone'], ['email', 'Email'], ['upiId', 'UPI ID'], ['bankDetails', 'Bank details']];
 
+/** Authenticator-app codes on sign-in, with recovery codes shown once. */
+function TwoFactor() {
+  const { user, toast, refresh } = useAdmin();
+  const [setup, setSetup] = useState(null);
+  const [code, setCode] = useState('');
+  const [recovery, setRecovery] = useState(null);
+  const [off, setOff] = useState({ password: '', code: '' });
+  const step = async (body) => api('auth/2fa', { method: 'POST', body });
+  const start = async () => { try { setSetup(await step({ step: 'start' })); } catch (e) { toast(e.message, true); } };
+  const confirm = async (e) => {
+    e.preventDefault();
+    try { const r = await step({ step: 'confirm', code }); setRecovery(r.recovery); setSetup(null); setCode(''); refresh(); } catch (err) { toast(err.message, true); }
+  };
+  const turnOff = async (e) => {
+    e.preventDefault();
+    try { await step({ step: 'off', ...off }); setOff({ password: '', code: '' }); toast('Two-step sign-in is off'); refresh(); } catch (err) { toast(err.message, true); }
+  };
+  const qr = setup && (() => { const q = qrcode(0, 'M'); q.addData(setup.url); q.make(); return q.createDataURL(4, 8); })();
+  return (
+    <section className="card">
+      <h2>Two-step sign-in</h2>
+      {recovery ? (
+        <>
+          <p><b>It is on.</b> Save these recovery codes somewhere safe. Each works once if you lose your phone. They will not be shown again.</p>
+          <pre className="codes">{recovery.join('\n')}</pre>
+          <button className="b" onClick={() => download('orvanta-recovery-codes.txt', recovery.join('\n'), 'text/plain')}>Download codes</button>
+        </>
+      ) : user.twoFactor ? (
+        <form onSubmit={turnOff}>
+          <p className="muted">On. You enter a code from your authenticator app each time you sign in.</p>
+          <label>Password<input type="password" autoComplete="current-password" required value={off.password} onChange={(e) => setOff({ ...off, password: e.target.value })} /></label>
+          <label>Current code<input inputMode="numeric" autoComplete="one-time-code" required value={off.code} onChange={(e) => setOff({ ...off, code: e.target.value })} /></label>
+          <button className="b ghost danger">Turn off</button>
+        </form>
+      ) : setup ? (
+        <form onSubmit={confirm}>
+          <p>Scan this with Google Authenticator, Microsoft Authenticator or any authenticator app, then enter the 6-digit code it shows.</p>
+          <img src={qr} alt="QR code to add Orvanta to your authenticator app" width="180" height="180" style={{ imageRendering: 'pixelated' }} />
+          <p className="muted">Can’t scan? Enter this key: <code>{setup.secret.match(/.{1,4}/g).join(' ')}</code></p>
+          <label>6-digit code<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" required value={code} onChange={(e) => setCode(e.target.value)} /></label>
+          <button className="b primary">Turn on</button>
+        </form>
+      ) : (
+        <>
+          <p className="muted">Off. Add a code from your phone to every sign-in, so a stolen password is not enough. Recommended for owners and managers.</p>
+          <button className="b primary" onClick={start}>Set up two-step sign-in</button>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function Settings({ onSignOut }) {
   const { user, org, entitlement, toast, refresh } = useAdmin();
   const [company, setCompany] = useState(org.company);
@@ -193,6 +246,7 @@ export function Settings({ onSignOut }) {
               ) : <p className="muted">Your own logo and colour are part of the Business plan. <Link to="/app/billing">See plans</Link></p>}
             </form>
           )}
+          <TwoFactor />
           <form className="card" onSubmit={submit(() => { send('auth/password', pass, 'Password changed'); setPass({ current: '', next: '' }); })}>
             <h2>My password</h2>
             <p className="muted">{user.name} · {user.email}</p>
@@ -219,7 +273,7 @@ export function Billing() {
   const gb = (mb) => (mb >= 1024 ? `${Math.round((mb / 1024) * 10) / 10} GB` : `${mb} MB`);
   async function request(e) {
     e.preventDefault();
-    try { await api('org/plan', { method: 'POST', body: { ...choice, utr } }); toast('Request sent. We will be in touch to activate it.'); refresh(); } catch (err) { toast(err.message, true); }
+    try { await api('org/plan', { method: 'POST', body: { ...choice, utr } }); toast(payTo.razorpay ? 'Your payment link is ready above.' : 'Request sent. We will be in touch to activate it.'); refresh(); } catch (err) { toast(err.message, true); }
   }
   return (
     <>
@@ -232,6 +286,7 @@ export function Billing() {
         {org.paidUntil && <div><small>Paid until</small><b>{day(org.paidUntil)}</b></div>}
         {entitlement.state === 'trial' && <div><small>Trial ends</small><b>{day(org.trialEnds)}</b></div>}
       </div>
+      {org.planRequest?.pay?.url && <p className="card notice"><a className="b primary" href={org.planRequest.pay.url} target="_blank" rel="noopener noreferrer">Pay {money(org.planRequest.amount)} securely by UPI, card or netbanking</a> Your plan starts as soon as the payment goes through.</p>}
       {org.planRequest && <p className="card notice">Requested: {label(org.planRequest.plan)} for {org.planRequest.seats} users{org.planRequest.extraStorageGb ? ` + ${org.planRequest.extraStorageGb} GB` : ''}, billed {org.planRequest.cycle}. {org.planRequest.utr ? ' We are checking your payment.' : ' Pay below or wait for us to contact you.'}</p>}
       {user.role === 'owner' && !org.isPlatform && (
         <form className="card narrow" onSubmit={request}>
@@ -251,13 +306,13 @@ export function Billing() {
           {!payTo.gstin && <p className="muted">No GST is charged while {payTo.name} is not GST registered.</p>}
           {payTo.gstin && !org.company.gstin && <p className="muted">Add your GSTIN in Settings to claim input tax credit on this invoice.</p>}
           <p className="muted">{plan.features.map((f) => FEATURE_LABELS[f]).join(' · ')}</p>
-          {payTo.upiId ? (
+          {payTo.razorpay ? <p className="muted">Pay by UPI, card or netbanking through Razorpay. Your plan switches on automatically.</p> : payTo.upiId ? (
             <>
               <UpiQr upiId={payTo.upiId} name={payTo.name} amount={Math.round(q.total)} note={`${org.name} ${choice.plan}`} />
               <label>UPI reference number (UTR), after paying<input value={utr} onChange={(e) => setUtr(e.target.value)} inputMode="numeric" /></label>
             </>
           ) : payTo.bankDetails ? <p>Pay by bank transfer: {payTo.bankDetails}</p> : null}
-          <button className="b primary">{utr ? 'I have paid' : 'Request this plan'}</button>
+          <button className="b primary">{payTo.razorpay ? `Continue to pay ${money(q.total)}` : utr ? 'I have paid' : 'Request this plan'}</button>
         </form>
       )}
     </>

@@ -31,7 +31,7 @@ const school = [
 const STOCK = ['counter', 'stock'];
 export const SPECIALIST = {
   general: { apps: ['counter'] },
-  retail: { apps: STOCK, modules: [batches, purchases], extend: { products: ['gstRate:n GST %'] } },
+  retail: { apps: STOCK, modules: [batches, purchases] },
   restaurant: { apps: ['kitchen', ...STOCK], modules: [tables, tabs, purchases] },
   clinic: { apps: STOCK, modules: [batches, purchases] },
   hospital: { apps: STOCK, modules: [beds, batches, purchases], extend: { admissions: ['bedId:>beds Bed (from bed list)', charges] } },

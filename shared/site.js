@@ -19,9 +19,13 @@ export const FEATURES = [
   ['Money in and out', 'Payments, dues, expenses and a six-month view of bookings against collections.'],
   ['Tools for your trade', 'A billing counter with barcode scanning, inventory and supplier orders, field sales check-ins, school registers and report cards, table and kitchen screens, room and appointment calendars and production, depending on your edition.'],
   ['UPI payments', 'Show a scan-to-pay code on bills and invoices. Money goes straight to your own UPI ID.'],
+  ['GST returns & Tally', 'GSTR-1 files for your CA every month (B2B, B2CL, B2CS and HSN summary), and a Tally import file of your sales vouchers on Growth and Business.'],
+  ['Discounts your way', 'Give a discount in rupees or as a percentage on the counter, quotations and invoices.'],
   ['Support desk', 'Tickets and complaints with priority and a resolve-by date.'],
   ['Team & roles', 'Owner, manager, sales, operations and accounts see what they should and no more.'],
   ['Works on your phone', 'Install it to your home screen. No app store needed.'],
+  ['Two-step sign-in', 'Add a code from Google or Microsoft Authenticator to every sign-in, with recovery codes if a phone is lost.'],
+  ['A morning email', 'On Growth and Business, owners get the day’s top moves by email before they open the shop.'],
 ];
 
 export const FAQS = [
@@ -116,7 +120,7 @@ export function pageModel(path) {
   const simple = {
     '/tools/payment-reminder': ['Free payment reminder maker', 'Write a polite WhatsApp payment reminder in English or Hindi. Free, no sign-up, and what you type stays on your device.', [['How it works', 'Enter your business name, the customer name and the amount. Choose a gentle or firm tone, then open WhatsApp and press send.'], ['Privacy', 'The message is written in your browser. Nothing you type is sent to us or stored.']]],
     '/features': ['Features', 'Everything the platform does: pipeline, quotes, invoices, operations, stock, support, documents and roles.', FEATURES],
-    '/security': ['Security', 'How accounts and data are protected.', [['Isolation', 'Every record belongs to one organisation and every query is scoped to it.'], ['Accounts', 'Passwords are hashed with PBKDF2; sessions are HttpOnly, SameSite cookies; sign-in attempts are rate limited.'], ['Access', 'Five roles limit what each person can see and change.'], ['What we do not claim', 'We do not currently hold ISO 27001, SOC 2, HIPAA or ABDM certification, and two-step sign-in is not yet available.']]],
+    '/security': ['Security', 'How accounts and data are protected.', [['Isolation', 'Every record belongs to one organisation and every query is scoped to it.'], ['Accounts', 'Passwords are hashed with PBKDF2; sessions are HttpOnly, SameSite cookies; sign-in attempts are rate limited. Anyone can turn on two-step sign-in with an authenticator app.'], ['Access', 'Five roles limit what each person can see and change.'], ['What we do not claim', 'We do not currently hold ISO 27001, SOC 2, HIPAA or ABDM certification.']]],
     '/privacy': ['Privacy policy', 'How we handle personal data.', PRIVACY],
     '/terms': ['Terms of service', 'The terms for using the service.', TERMS],
     '/contact': ['Contact us', 'Talk to us about your business.', [['Talk to us', hasEmail() ? `Send the form or write to ${BRAND.email}.` : 'Send the form and we will reply.']]],
@@ -126,7 +130,7 @@ export function pageModel(path) {
     return page(`${title} | ${BRAND.name}`, description, { crumbs: crumbs([title, path]), blocks: [['h1', title], ...sections.flatMap(([h, p]) => [['h2', h], ['p', p]])] });
   }
   // Application screens: served, never indexed.
-  if (/^\/(app(\/.*)?|login|signup|setup|share\/[a-f0-9]+|f\/[a-f0-9]+)$/.test(path)) return page(BRAND.name, BRAND.tagline, { noindex: true });
+  if (/^\/(app(\/.*)?|login|signup|setup|forgot|reset|share\/[a-f0-9]+|f\/[a-f0-9]+)$/.test(path)) return page(BRAND.name, BRAND.tagline, { noindex: true });
   return page(`Page not found | ${BRAND.name}`, 'That page does not exist.', { status: 404, noindex: true, blocks: [['h1', 'Page not found']] });
 }
 

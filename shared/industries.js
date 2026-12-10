@@ -47,7 +47,7 @@ const LIST = [
   pack('retail', 'Local stores & retail', '', 'Know your regulars and never run out.',
     ['Stock runs out before anyone notices', 'Regular customers are not remembered', 'Credit given and forgotten'], {
       terms: { orders: ['Sales orders', 'Sales order'], products: ['Inventory', 'Item'] }, orderStages: ['pending', 'packed', 'delivered', 'cancelled'],
-      extend: { customers: ['creditLimit:m Credit limit', 'loyaltyPoints:n Loyalty points'], products: ['mrp:m MRP', 'hsn HSN code'] },
+      extend: { customers: ['creditLimit:m Credit limit', 'loyaltyPoints:n Loyalty points'], products: ['mrp:m MRP'] },
       modules: [mod('stockmoves', 'Stock movements', 'Stock movement', ['note:t* Reason', 'productId:>products* Item', 'direction:in|out=in', 'qty:n*', 'date:d*'], { icon: 'truck', write: 'ops' })],
     }),
 
@@ -75,7 +75,7 @@ const LIST = [
     ['Orders promised without checking capacity', 'Raw material shortages stop the line', 'Quality issues traced too late'], {
       terms: { leads: ['RFQs', 'RFQ'], orders: ['Sales orders', 'Sales order'], products: ['Materials & finished goods', 'Item'], tickets: ['Quality complaints', 'Complaint'], interest: 'Product required' },
       stages: ['new', 'feasibility', 'sampling', 'quoted', 'won', 'lost'], orderStages: ['pending', 'in-production', 'quality-check', 'dispatched', 'cancelled'],
-      extend: { products: ['hsn HSN code', 'kind:raw-material|work-in-progress|finished'] },
+      extend: { products: ['kind:raw-material|work-in-progress|finished'] },
       modules: [
         mod('workorders', 'Work orders', 'Work order', ['title:t*', 'orderId:>orders Sales order', 'quantity:n*', 'status:planned|running|on-hold|done=planned', 'due:d', 'line Line / machine', 'rejected:n Rejected qty'], { board: 'status', alert: 'due', icon: 'check' }),
         mod('machines', 'Machines & maintenance', 'Machine', ['name:t*', 'location', 'status:running|idle|breakdown=running', 'nextService:d Next service'], { alert: 'nextService', icon: 'gear' }),
@@ -86,7 +86,7 @@ const LIST = [
   pack('msme', 'MSMEs & distributors', '', 'Dealers, credit and collections under control.',
     ['Outstanding payments grow quietly', 'Field visits go unrecorded', 'Dealers order over WhatsApp and get missed'], {
       terms: { customers: ['Parties', 'Party'], orders: ['Sales orders', 'Sales order'], products: ['Stock items', 'Item'] }, orderStages: ['pending', 'approved', 'dispatched', 'delivered', 'cancelled'],
-      extend: { customers: ['type:dealer|distributor|retailer|direct', 'creditDays:n Credit days', 'creditLimit:m Credit limit'], products: ['hsn HSN code'] },
+      extend: { customers: ['type:dealer|distributor|retailer|direct', 'creditDays:n Credit days', 'creditLimit:m Credit limit'] },
       modules: [mod('visits', 'Field visits', 'Visit', ['customerId:>customers* Party', 'date:d*', 'assignee:u Sales rep', 'outcome:ta', 'nextVisit:d Next visit'], { alert: 'nextVisit', icon: 'map' })],
     }),
 
@@ -215,7 +215,24 @@ const LIST = [
     }),
 ];
 
+// Pipeline stages in each trade's own words, where the generic sales stages do not fit.
+const STAGES = {
+  hotel: ['new', 'contacted', 'quoted', 'tentative', 'confirmed', 'lost'],
+  restaurant: ['new', 'contacted', 'tasting', 'quoted', 'confirmed', 'lost'],
+  salon: ['new', 'contacted', 'consultation', 'booked', 'regular', 'lost'],
+  professional: ['new', 'contacted', 'scoping', 'proposal', 'engaged', 'lost'],
+  agency: ['new', 'discovery', 'pitch', 'proposal', 'won', 'lost'],
+  logistics: ['new', 'contacted', 'rate-quoted', 'trial-load', 'won', 'lost'],
+  events: ['new', 'contacted', 'venue-visit', 'proposal', 'booked', 'lost'],
+  nonprofit: ['new', 'contacted', 'met', 'proposal-sent', 'pledged', 'declined'],
+  automotive: ['new', 'contacted', 'estimate-given', 'test-drive', 'won', 'lost'],
+};
+
+/** Stages that end a lead, won or lost, across every trade. */
+export const CLOSED_STAGES = ['won', 'lost', 'converted', 'enrolled', 'joined', 'booked', 'admitted', 'confirmed', 'regular', 'engaged', 'pledged', 'declined'];
+
 for (const p of LIST) {
+  if (STAGES[p.slug]) p.stages = STAGES[p.slug];
   const extra = SPECIALIST[p.slug] || {};
   p.apps = extra.apps || [];
   p.modules = [...p.modules, ...(extra.modules || [])];

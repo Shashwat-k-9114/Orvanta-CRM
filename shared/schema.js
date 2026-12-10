@@ -1,7 +1,10 @@
 // The data model. A shared core plus an industry pack produces each organisation's schema.
 import { INDUSTRIES } from './industries.js';
 import { STOCK_DEFAULT, STOCK_KEYS, STOCK_MODULES } from './specialist.js';
-import { cleanId, idProblem } from './taxids.js';
+import { cleanId, idProblem, GST_STATES } from './taxids.js';
+
+/** Place of supply choices, e.g. "27-Maharashtra". */
+export const STATE_OPTIONS = Object.entries(GST_STATES).map(([code, name]) => `${code}-${name}`);
 
 export const ROLES = ['owner', 'manager', 'sales', 'operations', 'accounts'];
 export const MANAGERS = ['owner', 'manager'];
@@ -37,7 +40,7 @@ export function field(spec) {
 const col = (key, label, type = 'text', extra = {}) => ({ key, label, type, ...extra });
 const lineItems = () => ({
   name: 'items', label: 'Line items', type: 'items',
-  columns: [col('desc', 'Description'), col('qty', 'Qty', 'number'), col('cost', 'Unit cost', 'number', { internal: true }), col('price', 'Unit price', 'number')],
+  columns: [col('desc', 'Description'), col('hsn', 'HSN/SAC'), col('qty', 'Qty', 'number'), col('cost', 'Unit cost', 'number', { internal: true }), col('price', 'Unit price', 'number')],
 });
 const taxFields = (rate) => [
   { name: 'markupPct', label: 'Markup % (when unit price is blank)', type: 'number', internal: true },
@@ -62,7 +65,7 @@ function core(pack) {
     ], { list: ['name', 'interest', 'stage', 'nextFollowUp', 'assignee'], board: 'stage' }),
     customers: res(t.customers[0], t.customers[1], 'users', 'all', 'all', [
       field('name:t*'), field('phone:p'), field('email:e'), field('city'), field('company'), field('address:ta'),
-      field('gstin:gst GSTIN'), field('dob:d Date of birth'), field('tags:l'), field('marketingConsent:b Marketing consent'), field('notes:ta'),
+      field('gstin:gst GSTIN'), { name: 'state', label: 'State (place of supply)', type: 'select', options: STATE_OPTIONS }, field('dob:d Date of birth'), field('tags:l'), field('marketingConsent:b Marketing consent'), field('notes:ta'),
     ], { list: ['name', 'phone', 'city', 'email'] }),
     activities: res('Activity', 'Activity', 'clock', 'all', 'all', [
       field('summary:ta* What happened'), field('kind:note|call|whatsapp|email|sms|meeting=note Type'),
@@ -88,7 +91,7 @@ function core(pack) {
     ], { number: 'OR', list: ['number', 'title', 'customerId', 'status', 'amount'], board: 'status', group: 'Operations' }),
     products: res(t.products[0], t.products[1], 'file', 'all', 'ops', [
       field('name:t*'), field('sku SKU / code'), field('barcode'), field('vendorId:>vendors Usual supplier'), field('category'), field('price:m Selling price'), field('cost:m Cost price'),
-      field('stock:n In stock'), field('reorderLevel:n Reorder level'), field('unit'), field('expiry:d Expiry'), field('notes:ta'),
+      field('stock:n In stock'), field('reorderLevel:n Reorder level'), field('unit'), field('expiry:d Expiry'), field('hsn HSN / SAC code'), field('gstRate:n GST %'), field('notes:ta'),
     ], { list: ['name', 'sku', 'price', 'stock'], group: 'Operations' }),
     vendors: res('Suppliers', 'Supplier', 'truck', 'all', 'ops', [
       field('name:t*'), field('category'), field('phone:p'), field('email:e'), field('city'), field('gstin:gst GSTIN'), field('terms:ta Rates & terms'),

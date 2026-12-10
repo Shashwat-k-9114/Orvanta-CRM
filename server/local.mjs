@@ -22,7 +22,7 @@ await mkdir(dataDir, { recursive: true });
 const pg = new PGlite(join(dataDir, 'pg'));
 for (const s of statements()) await pg.query(s);
 const db = database(async (sql, params) => (await pg.query(sql, params)).rows);
-const env = { db, files: files(db), SETUP_TOKEN: setupToken, SIGNUP_LIMIT: process.env.SIGNUP_LIMIT };
+const env = { db, files: files(db), SETUP_TOKEN: setupToken, SIGNUP_LIMIT: process.env.SIGNUP_LIMIT, SITE_URL: process.env.SITE_URL, ...Object.fromEntries(['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET', 'RESEND_API_KEY', 'EMAIL_FROM', 'CRON_SECRET'].map((k) => [k, process.env[k]])) };
 
 const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const template = readFileSync(join(dist, 'index.html'), 'utf8');

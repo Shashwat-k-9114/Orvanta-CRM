@@ -313,3 +313,4 @@ dl.quote .grand { border-top: 1px solid var(--rule, #ddd); padding-top: 6px; fon
 dl.quote .grand dt { color: inherit; }
 .plan-banner { margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; background: #fff7e0; border: 1px solid #f2c230; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
 .plan-banner.stop { background: #fdecee; border-color: #c8102e; }
+pre.codes { background: #f6f7f4; padding: 10px 14px; border-radius: 8px; font: 15px/1.7 'Geist Mono', monospace; letter-spacing: .08em; }

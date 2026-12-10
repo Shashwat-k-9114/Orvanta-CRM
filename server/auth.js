@@ -4,10 +4,29 @@ import { entitlement, READ_ONLY_MESSAGE } from '../shared/pricing.js';
 import { json, fail, now, uid, randomToken, sha256, hashPassword, verifyPassword, safeEqual, rateLimit, readJson } from './util.js';
 import { audit, loadPricing, store } from './store.js';
 import { todayIST } from '../shared/money.js';
+import { newSecret, checkTotp, otpauthUrl } from './totp.js';
 
 const TTL = 60 * 60 * 24 * 14;
 const COOKIE = 'orv_session';
-const pub = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, active: !!u.active });
+const mfaOf = (u) => { try { return JSON.parse(u.mfa || '{}'); } catch { return {}; } };
+const pub = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, active: !!u.active, twoFactor: !!mfaOf(u).on });
+
+/** A second-step code: the authenticator's 6 digits (each step used once) or an unused recovery code. */
+async function secondStep(db, user, code) {
+  const mfa = mfaOf(user);
+  const step = await checkTotp(mfa.secret, code);
+  if (step !== null && step > (mfa.lastStep || 0)) {
+    await db.run('UPDATE users SET mfa = ? WHERE id = ?', JSON.stringify({ ...mfa, lastStep: step }), user.id);
+    return true;
+  }
+  const hashed = await sha256(String(code || '').trim().toLowerCase().replace(/[^a-z0-9]/g, ''));
+  if ((mfa.recovery || []).includes(hashed)) {
+    await db.run('UPDATE users SET mfa = ? WHERE id = ?', JSON.stringify({ ...mfa, recovery: mfa.recovery.filter((h) => h !== hashed) }), user.id);
+    await audit(db, user.org_id, user, 'login', 'users', user.id, 'Signed in with a recovery code');
+    return true;
+  }
+  return false;
+}
 export const ip = (request) => request.headers.get('x-client-ip') || 'local';
 
 const cookie = (request, value, maxAge) => {
@@ -24,6 +43,17 @@ export async function session(request, db) {
   if (!user) return null;
   const org = await db.one('SELECT * FROM orgs WHERE id = ?', user.org_id);
   return org ? { user: pub(user), org } : null;
+}
+
+/**
+ * Which users may sign in: the owner first, then the earliest-added staff, up to the plan's seats.
+ * After a downgrade the newest extra accounts are locked out until seats are added or someone is deactivated.
+ * A read-only (unpaid) account lets only the owner in, to export or pay.
+ */
+export async function seatHolders(db, org) {
+  const e = entitlement(org, await loadPricing(db));
+  const rows = await db.all("SELECT id FROM users WHERE org_id = ? AND active = 1 ORDER BY CASE WHEN role = 'owner' THEN 0 ELSE 1 END, created_at", org.id);
+  return new Set(rows.slice(0, Math.max(1, e.readOnly ? 1 : e.seats)).map((r) => r.id));
 }
 
 async function startSession(request, db, user) {
@@ -116,6 +146,15 @@ export async function authRoutes(request, env, action) {
     // Hash even for unknown emails so response time does not reveal which accounts exist.
     const ok = await verifyPassword(String(body.password || ''), row?.pass || '00:00');
     if (!row || !ok) fail(401, 'Wrong email or password');
+    const org = await db.one('SELECT * FROM orgs WHERE id = ?', row.org_id);
+    if (org && !(await seatHolders(db, org)).has(row.id)) {
+      fail(402, 'Your business has more people signed up than its plan allows. Ask the owner to add users under Plan & billing, or to deactivate an account.');
+    }
+    if (mfaOf(row).on) {
+      if (!body.code) return json({ needCode: true });
+      await rateLimit(db, `code:${row.id}`, 6, 900);
+      if (!(await secondStep(db, row, body.code))) fail(401, 'That code did not work. Use the 6-digit code from your authenticator app, or a recovery code.');
+    }
     await audit(db, row.org_id, row, 'login', 'users', row.id, email);
     return startSession(request, db, row);
   }
@@ -124,6 +163,35 @@ export async function authRoutes(request, env, action) {
     const token = readToken(request);
     if (token) await db.run('DELETE FROM sessions WHERE token_hash = ?', await sha256(token));
     return json({ ok: true }, 200, { 'set-cookie': cookie(request, '', 0) });
+  }
+
+  if (action === '2fa') {
+    const current = await session(request, db);
+    if (!current) fail(401, 'Please sign in');
+    const row = await db.one('SELECT * FROM users WHERE id = ?', current.user.id);
+    const mfa = mfaOf(row);
+    await rateLimit(db, `2fa:${row.id}`, 10, 900);
+    if (body.step === 'start') {
+      if (mfa.on) fail(409, 'Two-step sign-in is already on');
+      const secret = newSecret();
+      await db.run('UPDATE users SET mfa = ? WHERE id = ?', JSON.stringify({ pending: secret }), row.id);
+      return json({ secret, url: otpauthUrl(secret, row.email) });
+    }
+    if (body.step === 'confirm') {
+      if (!mfa.pending || (await checkTotp(mfa.pending, body.code)) === null) fail(400, 'That code did not match. Check the time on your phone and try the newest code.');
+      const codes = Array.from({ length: 8 }, () => randomToken(5));
+      await db.run('UPDATE users SET mfa = ? WHERE id = ?', JSON.stringify({ on: true, secret: mfa.pending, recovery: await Promise.all(codes.map(sha256)) }), row.id);
+      await audit(db, row.org_id, row, 'update', 'users', row.id, 'Two-step sign-in turned on');
+      return json({ on: true, recovery: codes });
+    }
+    if (body.step === 'off') {
+      if (!(await verifyPassword(String(body.password || ''), row.pass))) fail(400, 'Password is wrong');
+      if (mfa.on && !(await secondStep(db, row, body.code))) fail(400, 'Enter a current code or a recovery code');
+      await db.run('UPDATE users SET mfa = NULL WHERE id = ?', row.id);
+      await audit(db, row.org_id, row, 'update', 'users', row.id, 'Two-step sign-in turned off');
+      return json({ on: false });
+    }
+    fail(400, 'Unknown step');
   }
 
   if (action === 'password') {

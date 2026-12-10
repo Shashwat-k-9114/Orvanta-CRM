@@ -11,6 +11,7 @@ import { useLang } from './i18n';
 import { RecordList, RecordDetail } from './Records';
 import { Dashboard, Team, Settings, Billing, AuditLog, Platform } from './Screens';
 import Today from './Today';
+import Returns from './Returns';
 import './admin.css';
 import './theme.css';
 
@@ -30,6 +31,7 @@ function Menu() {
       {Object.values(RESOURCES).some((d) => d.clash && !d.clash.weekly) && <NavLink to="/app/x/schedule" className="side-link"><I n="calendar" /> {t(RESOURCES.stays ? 'Room calendar' : 'Day view')}</NavLink>}
       <NavLink to="/app/x/report" className="side-link"><I n="chart" /> {t('Day report')}</NavLink>
       {MANAGERS.includes(user.role) && <NavLink to="/app/x/import" className="side-link"><I n="up" /> {t('Import & backup')}</NavLink>}
+      {[...MANAGERS, 'accounts'].includes(user.role) && <NavLink to="/app/returns" className="side-link"><I n="receipt" /> {t('GST & Tally')}</NavLink>}
       {GROUPS.map((group) => {
         const items = Object.entries(RESOURCES).filter(([key, d]) => d.group === group && !d.hidden && can(user.role, key, 'read'));
         return items.length ? (
@@ -134,6 +136,7 @@ function Shell({ signOut }) {
             <Route path="billing" element={<Billing />} />
             <Route path="activity" element={<AuditLog />} />
             <Route path="platform" element={<Platform />} />
+            <Route path="returns" element={<Returns />} />
             <Route path="*" element={<p className="empty">Page not found. <Link to="/app">Dashboard</Link></p>} />
           </Routes>
           </ScreenGuard>

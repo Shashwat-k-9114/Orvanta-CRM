@@ -41,6 +41,7 @@ const HI = {
   'Room calendar': 'कमरों का कैलेंडर',
   'Day view': 'दिन का शेड्यूल',
   'Import & backup': 'इम्पोर्ट और बैकअप',
+  'GST & Tally': 'GST और Tally',
   'Your industry': 'आपका कारोबार',
   Operations: 'संचालन',
   Finance: 'हिसाब-किताब',

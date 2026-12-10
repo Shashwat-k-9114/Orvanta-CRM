@@ -5,7 +5,7 @@ import { todayIST } from '../shared/money.js';
 import { json, fail, readJson } from './util.js';
 import { store } from './store.js';
 
-const CLOSED = ['won', 'lost', 'converted', 'enrolled', 'joined', 'booked', 'admitted'];
+import { CLOSED_STAGES as CLOSED } from '../shared/industries.js';
 const FINISHED = ['done', 'cancelled', 'filed', 'shipped', 'paid', 'returned', 'departed', 'billed', 'churned'];
 const rs = (v) => `₹${Math.round(v).toLocaleString('en-IN')}`;
 const plus = (days) => todayIST(new Date(Date.now() + days * 86400000));

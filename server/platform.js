@@ -7,6 +7,7 @@ import { todayIST } from '../shared/money.js';
 import { hashPassword, randomToken } from './util.js';
 import { json, fail, readJson, now } from './util.js';
 import { loadPricing, audit, store } from './store.js';
+import { seatHolders } from './auth.js';
 
 async function tenants(db, pricing) {
   const orgs = await db.all('SELECT * FROM orgs WHERE is_platform = 0 ORDER BY created_at DESC');
@@ -58,7 +59,7 @@ export async function platformRoutes(request, env, { user, org }, a, b) {
       const owner = await db.one("SELECT * FROM users WHERE org_id = ? AND role = 'owner' AND active = 1 ORDER BY created_at LIMIT 1", b);
       if (!owner) fail(404, 'No active owner');
       const temporary = randomToken(8);
-      await db.run('UPDATE users SET pass = ? WHERE id = ?', await hashPassword(temporary), owner.id);
+      await db.run('UPDATE users SET pass = ?, mfa = NULL WHERE id = ?', await hashPassword(temporary), owner.id);
       await db.run('DELETE FROM sessions WHERE user_id = ?', owner.id);
       await audit(db, org.id, user, 'update', 'tenant', b, `Reset password for ${owner.email}`);
       await audit(db, b, { name: 'Platform support' }, 'update', 'users', owner.id, 'Owner password reset');
@@ -67,6 +68,7 @@ export async function platformRoutes(request, env, { user, org }, a, b) {
     const next = { ...target, settings: JSON.parse(target.settings) };
     if (body.plan !== undefined) next.plan = PAID_PLANS.includes(body.plan) && pricing.plans[body.plan] ? body.plan : fail(400, 'Unknown plan');
     if (body.seats !== undefined) next.seats = Math.min(1000, Math.max(1, Math.floor(Number(body.seats)) || 1));
+    if (pricing.plans[next.plan] && next.seats > pricing.plans[next.plan].maxUsers) fail(400, `${pricing.plans[next.plan].name} allows up to ${pricing.plans[next.plan].maxUsers} users. Choose a bigger plan.`);
     const extra = body.extraStorageGb ?? body.storageAddons;
     if (extra !== undefined) next.storage_addons = Math.min(100000, Math.max(0, Math.floor(Number(extra)) || 0)); // extra GB beyond the plan
     if (body.cycle !== undefined) next.cycle = body.cycle === 'monthly' ? 'monthly' : 'annual';
@@ -78,6 +80,10 @@ export async function platformRoutes(request, env, { user, org }, a, b) {
       next.plan, next.seats, next.storage_addons, next.cycle, next.currency, next.trial_ends, next.paid_until, next.suspended, JSON.stringify(next.settings), b);
     await audit(db, org.id, user, 'update', 'tenant', b, `${target.name}: ${JSON.stringify(body)}`);
     await audit(db, b, { name: 'Platform support' }, 'update', 'subscription', b, 'Subscription changed');
+    // Fewer seats than active users: sign out the newest extra accounts now, not only at their next login.
+    const keep = await seatHolders(db, { ...next, settings: JSON.stringify(next.settings) });
+    const over = (await db.all('SELECT id FROM users WHERE org_id = ? AND active = 1', b)).filter((u) => !keep.has(u.id));
+    for (const u of over) await db.run('DELETE FROM sessions WHERE user_id = ?', u.id);
     // A new paid period gets an invoice in our own books, with GST once we are registered.
     let invoice = null;
     const renewed = next.paid_until && (!target.paid_until || next.paid_until > target.paid_until) && body.invoice !== false;
@@ -108,7 +114,7 @@ export async function platformRoutes(request, env, { user, org }, a, b) {
 const addDay = (date) => new Date(Date.parse(`${date}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
 
 /** Raises our invoice for a tenant's new paid period, in our own Invoices, and returns its number. */
-async function subscriptionInvoice(db, us, user, pricing, before, after) {
+export async function subscriptionInvoice(db, us, user, pricing, before, after) {
   const api = store(db, us);
   const ours = JSON.parse(us.settings).company || {};
   const theirs = (typeof after.settings === 'string' ? JSON.parse(after.settings) : after.settings).company || {};

@@ -10,6 +10,11 @@ import { movesRoutes } from './moves.js';
 import { actionRoutes, importRecords, exportAll } from './actions.js';
 import { quotePrice } from '../shared/pricing.js';
 import { stockOn } from '../shared/specialist.js';
+import { gstRoutes } from './gst.js';
+import { CLOSED_STAGES } from '../shared/industries.js';
+import { forgotPassword, resetPassword, razorpayWebhook, dailyJob, paymentLink, razorpayOn, emailOn } from './integrations.js';
+import { subscriptionInvoice } from './platform.js';
+import { buildMoves } from './moves.js';
 import { cleanId, idProblem, gstState, GST_STATES } from '../shared/taxids.js';
 
 const MAX_FILE = 4 * 1024 * 1024;
@@ -257,7 +262,7 @@ async function dashboard(db, { user, org }) {
   const paid = {};
   for (const p of of('payments')) paid[p.orderId] = (paid[p.orderId] || 0) + signed(p);
   const live = of('orders').filter((o) => o.status !== 'cancelled');
-  const closed = ['won', 'lost', 'converted', 'enrolled', 'joined', 'booked', 'admitted'];
+  const closed = CLOSED_STAGES;
   const open = of('leads').filter((l) => !closed.includes(l.stage));
   const seesMoney = can(schema, user.role, 'payments', 'read');
   const dues = seesMoney ? live.map((o) => ({ id: o.id, title: o.title, number: o.number, due: o.dueDate || '', balance: (Number(o.amount) || 0) - (paid[o.id] || 0) })).filter((o) => o.balance > 0.5) : [];
@@ -342,7 +347,8 @@ async function orgInfo(db, { user, org }, env) {
   const e = entitlement(org, pricing);
   return {
     user,
-    payTo: await payTo(db),
+    payTo: { ...(await payTo(db)), razorpay: !!env && razorpayOn(env) },
+    email: !!env && emailOn(env),
     storageUsedMb: env?.files ? Math.round((await env.files.used(org.id)) / 104857.6) / 10 : null,
     org: { id: org.id, name: org.name, industry: org.industry, publicKey: org.public_key, isPlatform: !!org.is_platform, company: settings.company || {}, brand: e.features.includes('branding') ? settings.brand || {} : {}, planRequest: settings.planRequest || null, trialEnds: org.trial_ends, paidUntil: org.paid_until, modules: { stock: stockOn(org.industry, settings) } },
     entitlement: e,
@@ -363,8 +369,11 @@ async function orgRoutes(request, env, current, action) {
     const pricing = await loadPricing(db);
     if (!PAID_PLANS.includes(body.plan) || !pricing.plans[body.plan]) fail(400, 'Choose a plan');
     settings.planRequest = { plan: body.plan, seats: Math.min(1000, Math.max(1, Math.floor(Number(body.seats)) || 1)), extraStorageGb: Math.min(10000, Math.max(0, Math.floor(Number(body.extraStorageGb)) || 0)), cycle: body.cycle === 'monthly' ? 'monthly' : 'annual', coupon: text(body.coupon, 30), utr: text(body.utr, 40), at: now() };
+    const max = pricing.plans[body.plan].maxUsers;
+    if (settings.planRequest.seats > max) fail(400, `${pricing.plans[body.plan].name} allows up to ${max} users. Choose a bigger plan.`);
     const quote = quotePrice(pricing, { ...settings.planRequest, gst: subscriptionGst(await payTo(db), settings.company) });
     Object.assign(settings.planRequest, { amount: quote.total, subtotal: quote.subtotal, gst: quote.tax });
+    if (razorpayOn(env) && quote.total > 0) settings.planRequest.pay = await paymentLink(env, org, user, settings.planRequest);
     const us = await platformOrg(db);
     if (us) await store(db, us).create('tasks', { title: `Upgrade request: ${org.name} wants ${body.plan} × ${settings.planRequest.seats}${settings.planRequest.extraStorageGb ? ` + ${settings.planRequest.extraStorageGb} GB` : ''} (${settings.planRequest.cycle})`, due: todayIST(), status: 'open', priority: 'high', notes: `Contact ${user.name} <${user.email}>. Amount ₹${settings.planRequest.amount}.${settings.planRequest.utr ? ` Says paid, UTR ${settings.planRequest.utr}. Check your bank before activating.` : ''}` }, null);
   } else {
@@ -413,6 +422,10 @@ async function route(request, env) {
     if (b === 'lead') return publicLead(request, env, c || '');
     if (b === 'share') return publicShare(request, env, c || '', d);
   }
+  if (a === 'auth' && b === 'forgot' && method === 'POST') return forgotPassword(request, env);
+  if (a === 'auth' && b === 'reset' && method === 'POST') return resetPassword(request, env);
+  if (a === 'hooks' && b === 'razorpay' && method === 'POST') return razorpayWebhook(request, env, { raiseInvoice: subscriptionInvoice, platformOrg });
+  if (a === 'cron' && b === 'daily') return dailyJob(request, env, buildMoves);
   if (a === 'auth') return authRoutes(request, env, b);
 
   const current = await session(request, env.db);
@@ -424,6 +437,7 @@ async function route(request, env) {
   if (a === 'x' && method === 'POST') return actionRoutes(request, env, current, b);
   if (a === 'import' && method === 'POST') return importRecords(request, env, current, b);
   if (a === 'export' && method === 'GET') return exportAll(env, current);
+  if (a === 'gst') return gstRoutes(request, env, current, b);
   if (a === 'r') return recordRoutes(request, env, current, b, c, d);
   if (a === 'dashboard') return json(await dashboard(env.db, current));
   if (a === 'search') return json({ items: await search(env.db, current, url.searchParams.get('q') || '') });

@@ -238,8 +238,10 @@ function PublicForm() {
 
 function Auth({ mode }) {
   const [params] = useSearchParams();
+  const [needCode, setNeedCode] = useState(false);
   const [state, submit] = useSubmit(async (form) => {
-    await call(`auth/${mode}`, { ...form, acceptTerms: form.acceptTerms === 'on' });
+    const out = await call(`auth/${mode}`, { ...form, acceptTerms: form.acceptTerms === 'on' });
+    if (out?.needCode) { setNeedCode(true); return; }
     window.location.assign('/app');
   });
   const signup = mode !== 'login';
@@ -257,16 +259,57 @@ function Auth({ mode }) {
           {mode === 'signup' && <Input label="Phone (optional)" name="phone" type="tel" autoComplete="tel" />}
           <Input label="Email" name="email" type="email" required autoComplete="username" />
           <Input label={signup ? 'Password (10+ characters)' : 'Password'} name="password" type="password" required minLength={signup ? 10 : undefined} autoComplete={signup ? 'new-password' : 'current-password'} />
+          {needCode && <Input label="6-digit code from your authenticator app (or a recovery code)" name="code" required autoComplete="one-time-code" inputMode="numeric" autoFocus />}
           {mode === 'signup' && <label className="check"><input type="checkbox" name="acceptTerms" required /> <span>I accept the <Link to="/terms">terms</Link> and <Link to="/privacy">privacy policy</Link></span></label>}
           {mode === 'signup' && <input className="hp" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />}
           {state.error && <p className="err" role="alert">{state.error}</p>}
-          <button className="btn big" disabled={state.busy}>{state.busy ? 'Please wait…' : signup ? 'Create account' : 'Sign in'}</button>
+          <button className="btn big" disabled={state.busy}>{state.busy ? 'Please wait…' : signup ? 'Create account' : needCode ? 'Verify and sign in' : 'Sign in'}</button>
         </form>
         {mode === 'login' && <p>New here? <Link to="/signup">Start free</Link></p>}
-        {mode === 'login' && <p>Forgot your password? Ask your business owner. Owners, <Link to="/contact">contact us</Link>.</p>}
+        {mode === 'login' && <p><Link to="/forgot">Forgot your password?</Link></p>}
         {mode === 'signup' && <p>Already with us? <Link to="/login">Sign in</Link></p>}
       </div>
     </main>
+  );
+}
+
+function Forgot() {
+  const [sent, setSent] = useState(null);
+  const [state, submit] = useSubmit(async (form) => setSent(await call('auth/forgot', form)));
+  return (
+    <main className="auth"><div className="panel">
+      <Link to="/" className="logo"><img src="/icon.svg" alt="" width="30" height="30" />{BRAND.name}</Link>
+      <h1>Reset your password</h1>
+      {sent ? (sent.email
+        ? <p className="ok" role="status">If that email has an account, a reset link is on its way. It works for one hour.</p>
+        : <p className="ok" role="status">Staff: ask your business owner to reset it under Team. Owners: <Link to="/contact">contact us</Link> and we will verify you.</p>)
+        : (
+          <form className="form" onSubmit={submit}>
+            <Input label="Email" name="email" type="email" required autoComplete="username" />
+            {state.error && <p className="err" role="alert">{state.error}</p>}
+            <button className="btn big" disabled={state.busy}>{state.busy ? 'Please wait…' : 'Email me a reset link'}</button>
+          </form>
+        )}
+      <p><Link to="/login">Back to sign in</Link></p>
+    </div></main>
+  );
+}
+
+function Reset() {
+  const [params] = useSearchParams();
+  const [state, submit] = useSubmit((form) => call('auth/reset', { token: params.get('token'), password: form.password }));
+  return (
+    <main className="auth"><div className="panel">
+      <Link to="/" className="logo"><img src="/icon.svg" alt="" width="30" height="30" />{BRAND.name}</Link>
+      <h1>Choose a new password</h1>
+      {state.done ? <p className="ok" role="status">Password changed. <Link to="/login">Sign in</Link></p> : (
+        <form className="form" onSubmit={submit}>
+          <Input label="New password (10+ characters)" name="password" type="password" required minLength={10} autoComplete="new-password" />
+          {state.error && <p className="err" role="alert">{state.error}</p>}
+          <button className="btn big" disabled={state.busy}>{state.busy ? 'Please wait…' : 'Save new password'}</button>
+        </form>
+      )}
+    </div></main>
   );
 }
 
@@ -344,6 +387,8 @@ export default function Site() {
       <Route path="/login" element={<Auth mode="login" />} />
       <Route path="/signup" element={<Auth mode="signup" />} />
       <Route path="/setup" element={<Auth mode="setup" />} />
+      <Route path="/forgot" element={<Forgot />} />
+      <Route path="/reset" element={<Reset />} />
       <Route path="/f/:key" element={<PublicForm />} />
       <Route path="/share/:token" element={<Share />} />
       <Route path="*" element={page(<NotFound />)} />
