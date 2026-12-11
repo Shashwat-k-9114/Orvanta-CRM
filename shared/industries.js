@@ -167,7 +167,7 @@ const LIST = [
       extend: { customers: ['pan:pan PAN'] },
       modules: [
         mod('deadlines', 'Deadlines', 'Deadline', ['title:t*', 'customerId:>customers Client', 'due:d*', 'status:open|filed|done=open', 'assignee:u', 'notes:ta'], { alert: 'due', board: 'status' }),
-        mod('timelog', 'Time log', 'Time entry', ['work:t*', 'orderId:>orders Engagement', 'date:d*', 'hours:n*', 'billable:b'], { icon: 'clock' }),
+        mod('timelog', 'Time log', 'Time entry', ['work:t*', 'orderId:>orders Engagement', 'date:d*', 'hours:n*', 'billable:b', 'billed:b'], { icon: 'clock' }),
       ],
     }),
 

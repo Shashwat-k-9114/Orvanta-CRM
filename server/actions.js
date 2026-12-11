@@ -295,6 +295,70 @@ const HANDLERS = {
 
 Object.assign(HANDLERS, OPS);
 
+/* ---------- professional services ---------- */
+
+const pad = (n) => String(n).padStart(2, '0');
+/** Statutory due dates for a month, by service. Dates are the usual ones; check for government extensions. */
+export function complianceFor(month, services) {
+  const [y, m] = month.split('-').map(Number);
+  const on = (d, mm = m, yy = y) => `${yy}-${pad(mm)}-${pad(d)}`;
+  const prev = m === 1 ? 12 : m - 1;
+  const has = (s) => services.some((x) => String(x).toUpperCase().includes(s));
+  const out = [];
+  if (has('GST')) out.push(['GSTR-1 for ' + `${pad(prev)}/${prev === 12 ? y - 1 : y}`, on(11), 'gst'], ['GSTR-3B for ' + `${pad(prev)}/${prev === 12 ? y - 1 : y}`, on(20), 'gst']);
+  if (has('TDS')) {
+    out.push(['TDS payment for last month', m === 4 ? on(30) : on(7), 'tds']);
+    const q = { 7: 'Q1', 10: 'Q2', 1: 'Q3', 5: 'Q4' }[m];
+    if (q) out.push([`TDS return ${q}`, m === 5 ? on(31) : on(31), 'tds']);
+  }
+  if (has('ITR') || has('TAX')) {
+    if ([6, 9, 12, 3].includes(m)) out.push(['Advance tax instalment', on(15), 'itr']);
+    if (m === 7) out.push(['ITR filing (non-audit)', on(31), 'itr']);
+    if (m === 10) out.push(['ITR filing (audit cases)', on(31), 'itr']);
+  }
+  if (has('AUDIT') && m === 9) out.push(['Tax audit report', on(30), 'audit']);
+  if (has('ROC')) {
+    if (m === 10) out.push(['AOC-4 (financial statements)', on(30), 'roc']);
+    if (m === 11) out.push(['MGT-7 (annual return)', on(29), 'roc']);
+    if (m === 6) out.push(['DPT-3', on(30), 'roc']);
+  }
+  return out;
+}
+
+Object.assign(HANDLERS, {
+  'compliance-generate': [null, async ({ api, user, body }) => {
+    if (!api.schema.deadlines) fail(404, 'Not part of your edition');
+    const month = String(body.month || '').match(/^\d{4}-\d{2}$/) ? body.month : todayIST().slice(0, 7);
+    const have = new Set((await api.list('deadlines')).map((d) => `${d.customerId}|${d.title}|${d.due}`));
+    let made = 0;
+    for (const c of await api.list('customers')) {
+      for (const [title, due, kind] of complianceFor(month, c.services || [])) {
+        if (have.has(`${c.id}|${title}|${due}`)) continue;
+        await api.create('deadlines', { title, customerId: c.id, due, status: 'open', kind, notes: 'Usual due date. Check for any extension notified by the government.' }, user);
+        made += 1;
+      }
+    }
+    return { made, month };
+  }],
+  'bill-time': [null, async ({ api, user, body }) => {
+    if (!api.schema.timelog) fail(404, 'Not part of your edition');
+    if (!can(api.schema, user.role, 'invoices', 'write')) fail(403, 'Only accounts or a manager can raise invoices');
+    const order = await api.get('orders', body.orderId);
+    if (!order) fail(404, 'Project not found');
+    const rate = Number(order.hourlyRate) || 0;
+    if (!rate) fail(400, 'Set an hourly rate on this engagement first');
+    const entries = (await api.list('timelog')).filter((t) => t.orderId === order.id && t.billable && !t.billed);
+    const extras = api.schema.changerequests ? (await api.list('changerequests')).filter((r) => r.orderId === order.id && r.status === 'approved') : [];
+    if (!entries.length && !extras.length) fail(400, 'No unbilled billable hours or approved change requests');
+    const items = entries.map((t) => ({ desc: `${t.work} (${t.date})`, hsn: '998311', qty: Number(t.hours) || 0, price: rate }));
+    for (const r of extras) items.push({ desc: `Change request: ${r.title}`, hsn: '998311', qty: 1, price: Number(r.amount) || (Number(r.hours) || 0) * rate });
+    const inv = await api.create('invoices', { docType: 'invoice', customerId: order.customerId, orderId: order.id, date: todayIST(), dueDate: todayIST(new Date(Date.now() + 15 * 86400000)), status: 'issued', items, gstRate: 18, supplyType: 'intra', discountType: 'amount', discount: 0, notes: `Time billed for ${order.title}` }, user);
+    for (const t of entries) await api.update('timelog', t.id, { billed: true }, user, 'billed');
+    for (const r of extras) await api.update('changerequests', r.id, { status: 'billed' }, user, 'billed');
+    return inv;
+  }],
+});
+
 export async function actionRoutes(request, env, { user, org }, name) {
   if (!Object.hasOwn(HANDLERS, name)) fail(404, 'Unknown action');
   const [app, run] = HANDLERS[name];

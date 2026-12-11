@@ -157,6 +157,41 @@ export async function buildMoves(db, { user, org }) {
   // Field teams: claims waiting for a manager.
   const claims = (await of('expenseclaims')).filter((c) => c.status === 'submitted');
   if (claims.length && ['owner', 'manager'].includes(user.role)) add({ key: `claims:${today}`, kind: 'work', score: 60, amount: claims.reduce((s, c) => s + (Number(c.amount) || 0), 0), title: `Approve ${claims.length} travel claim${claims.length > 1 ? 's' : ''}`, why: 'Submitted by the field team', hi: { title: `${claims.length} यात्रा दावे मंज़ूर करें`, why: 'फ़ील्ड टीम ने भेजे हैं' }, to: '/app/r/expenseclaims' });
+  // Real estate: instalments to collect, and properties that fit a buyer's brief.
+  if (money) for (const i of await of('installments')) {
+    if (i.status === 'due' && i.due && i.due <= plus(3)) dueMove(`inst:${i.id}`, person(i.customerId), Number(i.amount) || 0, i.title, `/app/r/installments/${i.id}`, i.due <= today ? daysSince(i.due) : 0, { customerId: i.customerId });
+  }
+  const props = (await of('properties')).filter((p) => p.status === 'available');
+  if (props.length) {
+    for (const l of await of('leads')) {
+      if (CLOSED.includes(l.stage) || !l.budgetMax) continue;
+      const fit = props.filter((p) => Number(p.price) <= Number(l.budgetMax) * 1.05 && (!l.wantKind || p.kind === l.wantKind) && (!l.wantBhk || p.bhk === l.wantBhk) && (!l.wantArea || String(p.location || '').toLowerCase().includes(String(l.wantArea).toLowerCase())));
+      if (fit.length) add({ key: `match:${l.id}:${fit.map((p) => p.id).sort().join('.').slice(0, 60)}`, kind: 'sales', score: 74, amount: Number(l.budgetMax), title: `${fit.length} propert${fit.length > 1 ? 'ies match' : 'y matches'} ${l.name}`, why: fit.slice(0, 2).map((p) => `${p.title}, ${rs(p.price)}`).join(' · '), hi: { title: `${l.name} के लिए ${fit.length} प्रॉपर्टी`, why: fit.slice(0, 2).map((p) => p.title).join(' · ') }, to: `/app/r/leads/${l.id}`, contact: contact(l, { leadId: l.id }), message: { en: `Hi ${first(l.name)}, ${org.name} here. ${fit.length > 1 ? `${fit.length} properties` : 'A property'} within your budget just came up: ${fit.slice(0, 3).map((p) => `${p.title} (${rs(p.price)})`).join(', ')}. Shall I arrange a site visit?`, hi: `नमस्ते ${first(l.name)} जी, ${org.name} से। आपके बजट में ${fit.length} प्रॉपर्टी उपलब्ध हैं: ${fit.slice(0, 3).map((p) => p.title).join(', ')}। क्या साइट विज़िट रखें?` } });
+    }
+  }
+  // Salons and gyms: bring back the regulars who drifted, renew members before they lapse.
+  const lastSeen = {};
+  for (const type of ['appointments', 'gymvisits']) {
+    if (!['salon', 'fitness'].includes(org.industry)) break;
+    for (const r of await of(type)) if (r.customerId && (type === 'gymvisits' || r.status === 'done') && r.date > (lastSeen[r.customerId] || '')) lastSeen[r.customerId] = r.date;
+  }
+  const quiet = org.industry === 'fitness' ? 10 : 45;
+  for (const [id, last] of Object.entries(lastSeen)) {
+    const c = person(id);
+    const gone = daysSince(last);
+    if (!c || gone < quiet || gone > 120 || (c.membershipEnds && c.membershipEnds < today) || (c.freezeUntil && c.freezeUntil >= today)) continue;
+    add({ key: `winback:${id}:${last}`, kind: 'care', score: 64, title: `Invite ${c.name} back`, why: `Last ${org.industry === 'fitness' ? 'check-in' : 'visit'} ${gone} days ago`, hi: { title: `${c.name} को वापस बुलाएँ`, why: `${gone} दिन से नहीं आए` }, to: `/app/r/customers/${id}`, contact: contact(c, { customerId: id }), message: org.industry === 'fitness' ? { en: `Hi ${first(c.name)}, we've missed you at ${org.name}! Your plan is still active. Want us to book a session with your trainer this week?`, hi: `नमस्ते ${first(c.name)} जी, ${org.name} में आपकी कमी खली! आपका प्लान चालू है। इस हफ़्ते ट्रेनर के साथ सेशन बुक करें?` } : { en: `Hi ${first(c.name)}, it's been a while since your last visit to ${org.name}. Shall we book your next appointment? Reply with a day that suits you.`, hi: `नमस्ते ${first(c.name)} जी, ${org.name} आए काफ़ी समय हो गया। अगली अपॉइंटमेंट बुक करें? सुविधा का दिन बताइए।` } });
+  }
+  if (org.industry === 'fitness') {
+    for (const c of customers) {
+      if (!c.membershipEnds || c.membershipEnds < plus(-7) || c.membershipEnds > plus(7)) continue;
+      add({ key: `renew:${c.id}:${c.membershipEnds}`, kind: 'money', score: 96, title: `Renew ${c.name}'s membership`, why: c.membershipEnds < today ? `Lapsed on ${c.membershipEnds}` : `Ends ${c.membershipEnds === today ? 'today' : c.membershipEnds}`, hi: { title: `${c.name} की सदस्यता नवीनीकृत करें`, why: `${c.membershipEnds} को ख़त्म` }, amount: 0, to: `/app/r/customers/${c.id}`, contact: contact(c, { customerId: c.id }), message: { en: `Hi ${first(c.name)}, your ${c.plan || 'membership'} at ${org.name} ${c.membershipEnds < today ? 'ended' : 'ends'} on ${c.membershipEnds}. Renew now to keep your streak going. Shall I send the payment link?`, hi: `नमस्ते ${first(c.name)} जी, ${org.name} में आपकी सदस्यता ${c.membershipEnds} को ख़त्म ${c.membershipEnds < today ? 'हो गई' : 'हो रही है'}। अभी नवीनीकरण करें?` } });
+    }
+  }
+  // Agencies: approved extra work that has not been billed yet.
+  for (const r of await of('changerequests')) {
+    if (r.status === 'approved' && Number(r.amount) > 0) add({ key: `cr:${r.id}`, kind: 'money', score: 90, amount: Number(r.amount), title: `Bill change request: ${r.title}`, why: 'Approved by the client, not invoiced yet', hi: { title: `बदलाव का बिल बनाएँ: ${r.title}`, why: 'क्लाइंट ने मंज़ूर किया, बिल बाकी' }, to: `/app/r/changerequests/${r.id}` });
+  }
   for (const l of await of('labs')) {
     if (l.status !== 'reported') continue;
     const c = person(l.customerId);

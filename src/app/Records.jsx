@@ -150,6 +150,7 @@ function List({ type, def }) {
         <h1>{def.label}</h1>
         <div className="head-actions">
           {MANAGERS.includes(user.role) && entitlement.features.includes('export') && <button className="b ghost" onClick={exportCsv}>Export CSV</button>}
+          {type === 'deadlines' && writable && <button className="b" onClick={() => { const month = window.prompt('Add the usual GST, TDS, income tax and ROC due dates for every client, based on the services on each client. Which month? (YYYY-MM)', today().slice(0, 7)); if (month) api('x/compliance-generate', { method: 'POST', body: { month } }).then((r) => { toast(r.made ? `${r.made} deadlines added for ${r.month}` : 'Nothing new to add. Tick services (GST, TDS, ITR, ROC, Audit) on each client.'); reload(); }).catch((e) => toast(e.message, true)); }}>Add the month's deadlines</button>}
           {writable && (def.upload
             ? <button className="b primary" onClick={() => setUpload(true)}><I n="plus" /> Upload</button>
             : <Link className="b primary" to={`/app/r/${type}/new`}><I n="plus" /> New {def.one.toLowerCase()}</Link>)}
@@ -389,6 +390,7 @@ function Detail({ type, id, def }) {
             {type === 'leads' && <button className="b" disabled={busy} onClick={() => convert('customers')}>Convert to {RESOURCES.customers.one.toLowerCase()}</button>}
             {type === 'quotations' && can(user.role, 'orders', 'write') && <button className="b primary" disabled={busy || dirty} onClick={() => convert('orders')}>Convert to {RESOURCES.orders.one.toLowerCase()}</button>}
             {type === 'orders' && can(user.role, 'invoices', 'write') && <button className="b" disabled={busy} onClick={() => convert('invoices')}>Raise invoice</button>}
+            {type === 'orders' && RESOURCES.timelog && can(user.role, 'invoices', 'write') && <button className="b" disabled={busy} onClick={() => run(async () => { const inv = await api('x/bill-time', { method: 'POST', body: { orderId: id } }); toast(`Invoice ${inv.number} raised`); navigate(`/app/r/invoices/${inv.id}`); })}>Bill unbilled hours</button>}
             {billable && <button className="b primary" disabled={busy} onClick={openFolio}>{rule.action}</button>}
             {type === 'sales' && <button className="b primary" onClick={() => setPrinting(true)}>Print receipt</button>}
             {type === 'sales' && form.status === 'due' && ['cash', 'upi', 'card'].map((m) => <button key={m} className="b" disabled={busy} onClick={() => run(async () => { await api('x/sale-collect', { method: 'POST', body: { id, mode: m } }); reload(); toast('Payment recorded'); })}>Paid by {m === 'upi' ? 'UPI' : m}</button>)}

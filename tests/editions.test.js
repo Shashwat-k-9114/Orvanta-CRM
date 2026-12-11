@@ -282,3 +282,63 @@ test('startups, travel, schools, colleges and field teams: their own records, do
   const outlet = await f.ok('POST', 'r/customers', { name: 'Sharma Stores' });
   await f.ok('POST', 'r/audits', { customerId: outlet.id, date: todayIST(), shelfShare: 35, stockOk: true });
 });
+
+test('real estate, salons and gyms: matches, instalments, win-backs and renewals', async () => {
+  const a = await app();
+  const r = await a.tenant('realestate');
+  await r.ok('POST', 'r/properties', { title: 'Tower B 1204', kind: 'apartment', bhk: '3BHK', location: 'Sector 150, Noida', price: 9500000, status: 'available', carpetArea: 1450, rera: 'UPRERAPRJ1234' });
+  await r.ok('POST', 'r/properties', { title: 'Villa 7', kind: 'villa', location: 'Sector 150, Noida', price: 32000000, status: 'available' });
+  const lead = await r.ok('POST', 'r/leads', { name: 'Vikram Bhalla', phone: '9000000051', budgetMax: 9800000, wantKind: 'apartment', wantBhk: '3BHK', wantArea: 'Noida' });
+  const m = (await r.ok('GET', 'moves')).items.find((x) => x.key.startsWith(`match:${lead.id}`));
+  assert.ok(m && m.title === '1 property matches Vikram Bhalla', 'only the apartment fits');
+  const buyer = await r.ok('POST', 'r/customers', { name: 'Vikram Bhalla', phone: '9000000051' });
+  const deal = await r.ok('POST', 'r/orders', { title: 'Tower B 1204', customerId: buyer.id, tokenAmount: 200000 });
+  await r.ok('POST', 'r/installments', { title: 'On booking (10%)', orderId: deal.id, customerId: buyer.id, due: day(-2), amount: 950000 });
+  assert.ok((await r.ok('GET', 'moves')).items.some((x) => x.kind === 'money' && x.amount === 950000));
+
+  const s = await a.tenant('salon');
+  const c = await s.ok('POST', 'r/customers', { name: 'Meera', phone: '9000000052', colourFormula: '6.3 + 20 vol' });
+  await s.ok('POST', 'r/appointments', { customerId: c.id, stylist: 'Rina', date: day(-60), start: '11:00', end: '12:00', status: 'done', price: 2400 });
+  await s.ok('POST', 'r/stylists', { name: 'Rina', commission: 30 });
+  assert.ok((await s.ok('GET', 'moves')).items.some((x) => x.key.startsWith(`winback:${c.id}`)), '60 days since the last visit');
+
+  const g = await a.tenant('fitness');
+  const mem = await g.ok('POST', 'r/customers', { name: 'Arjun', phone: '9000000053', membershipEnds: day(3), plan: 'Annual' });
+  await g.ok('POST', 'r/gymvisits', { customerId: mem.id, date: day(-14) });
+  const gm = (await g.ok('GET', 'moves')).items;
+  assert.ok(gm.some((x) => x.key.startsWith(`renew:${mem.id}`) && /Annual/.test(x.message.en)));
+  assert.ok(gm.some((x) => x.key.startsWith(`winback:${mem.id}`)));
+  await g.ok('POST', 'r/ptsessions', { customerId: mem.id, trainer: 'Kabir', date: day(1), start: '07:00', end: '08:00' });
+  assert.equal((await g('POST', 'r/ptsessions', { customerId: mem.id, trainer: 'Kabir', date: day(1), start: '07:30', end: '08:30' })).status, 409);
+  await g.ok('POST', 'r/measurements', { customerId: mem.id, date: todayIST(), weight: 82, bodyFat: 21 });
+});
+
+test('CA, legal and agencies: compliance calendar, hours billed to invoices, change requests chased', async () => {
+  const a = await app();
+  const p = await a.tenant('professional');
+  const cl = await p.ok('POST', 'r/customers', { name: 'Kapoor Exports', services: ['GST', 'TDS', 'ROC'] });
+  const g = await p.ok('POST', 'x/compliance-generate', { month: '2027-07' });
+  assert.ok(g.made >= 4, `GSTR-1, GSTR-3B, TDS payment, TDS return Q1 (got ${g.made})`);
+  assert.equal((await p.ok('POST', 'x/compliance-generate', { month: '2027-07' })).made, 0, 'not twice');
+  const dl = (await p.ok('GET', 'r/deadlines')).items;
+  assert.ok(dl.some((d) => d.title.startsWith('GSTR-3B') && d.due === '2027-07-20' && d.customerId === cl.id));
+  const eng = await p.ok('POST', 'r/orders', { title: 'Statutory audit FY26', customerId: cl.id, hourlyRate: 2500 });
+  await p.ok('POST', 'r/timelog', { work: 'Vouching', orderId: eng.id, date: todayIST(), hours: 6, billable: true });
+  await p.ok('POST', 'r/timelog', { work: 'Internal review', orderId: eng.id, date: todayIST(), hours: 2, billable: false });
+  const inv = await p.ok('POST', 'x/bill-time', { orderId: eng.id });
+  assert.equal(inv.total, 17700, '6 h × ₹2,500 + 18% GST');
+  assert.equal((await p('POST', 'x/bill-time', { orderId: eng.id })).status, 400, 'hours are billed once');
+  await p.ok('POST', 'r/hearings', { title: 'Kapoor v. State', customerId: cl.id, court: 'Delhi HC', nextDate: day(2) });
+  await p.ok('POST', 'r/docrequests', { title: 'FY26 audit', customerId: cl.id, items: ['Bank statements', 'Fixed asset register'], due: day(1) });
+  assert.ok((await p.ok('GET', 'moves')).items.filter((m) => m.kind === 'care').length >= 2);
+
+  const ag = await a.tenant('agency');
+  const client = await ag.ok('POST', 'r/customers', { name: 'Zest Foods' });
+  const proj = await ag.ok('POST', 'r/orders', { title: 'Brand refresh', customerId: client.id, hourlyRate: 1800 });
+  await ag.ok('POST', 'r/changerequests', { title: 'Extra 10 social creatives', orderId: proj.id, amount: 15000, status: 'approved' });
+  assert.ok((await ag.ok('GET', 'moves')).items.some((m) => m.amount === 15000 && m.kind === 'money'));
+  const inv2 = await ag.ok('POST', 'x/bill-time', { orderId: proj.id });
+  assert.equal(inv2.total, 17700);
+  assert.equal((await ag.ok('GET', 'r/changerequests')).items[0].status, 'billed');
+  await ag.ok('POST', 'r/posts', { title: 'Diwali teaser', customerId: client.id, platform: 'instagram', date: day(3), status: 'review' });
+});
