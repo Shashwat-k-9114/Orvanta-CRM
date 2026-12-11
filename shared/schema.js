@@ -155,6 +155,7 @@ export function buildSchema(industry, { stock } = {}) {
     };
   }
   for (const [key, extra] of Object.entries(pack.extend)) out[key]?.fields.push(...extra.map(toField));
+  for (const [key, doc] of Object.entries(pack.docs || {})) if (out[key]) out[key].doc = doc;
   for (const def of Object.values(out)) {
     // Managed records are only ever written by the billing, stock and kitchen actions.
     if (def.managed) Object.assign(def, { write: [], noDelete: true });

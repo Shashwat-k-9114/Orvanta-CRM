@@ -39,6 +39,15 @@ export function store(db, org) {
       const portionCost = Math.round((batch / Math.max(1, Number(data.portions) || 1)) * 100) / 100;
       return { ...data, portionCost, foodCostPct: Number(data.menuPrice) > 0 ? Math.round((portionCost / Number(data.menuPrice)) * 1000) / 10 : null };
     }
+    if (type === 'trips') {
+      const cost = ['diesel', 'toll', 'driverAdvance', 'otherCost'].reduce((s, k) => s + (Number(data[k]) || 0), 0);
+      return Number(data.freight) > 0 ? { ...data, profit: Math.round((Number(data.freight) - cost) * 100) / 100 } : data;
+    }
+    if (type === 'boq' || type === 'labour') {
+      const rows = data.lines || data.crew || [];
+      const total = rows.reduce((s, r) => s + (Number(r.qty ?? r.count) || 0) * (Number(r.rate ?? r.wage) || 0), 0);
+      return { ...data, [type === 'boq' ? 'total' : 'cost']: Math.round(total * 100) / 100 };
+    }
     if (type === 'expenseclaims') {
       const worked = (Number(data.km) || 0) * (Number(data.ratePerKm) || 0) + (Number(data.allowance) || 0) + (Number(data.other) || 0);
       return worked ? { ...data, amount: Math.round(worked * 100) / 100 } : data;

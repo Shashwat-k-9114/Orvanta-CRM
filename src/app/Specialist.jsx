@@ -49,7 +49,7 @@ const Letterhead = () => {
   return (
     <header>
       <h2>{c.legalName || org.name}</h2>
-      <p>{[c.address, c.phone, c.email, c.gstin && `GSTIN ${c.gstin}`].filter(Boolean).join(' · ')}</p>
+      <p>{[c.address, c.phone, c.email, c.gstin && `GSTIN ${c.gstin}`, c.pan && `PAN ${c.pan}`].filter(Boolean).join(' · ')}</p>
     </header>
   );
 };
@@ -112,7 +112,7 @@ const shown = (f, v) => {
   if (f.type === 'money') return inr(v);
   if (f.type === 'date') return day(v);
   if (f.type === 'boolean') return v ? 'Yes' : 'No';
-  if (f.type === 'select') return label(v);
+  if (f.type === 'select') return ({ upi: 'UPI', ota: 'OTA', tbb: 'To be billed', ep: 'EP' })[v] || label(v);
   if (f.type === 'lines') return v.join(', ');
   return String(v);
 };

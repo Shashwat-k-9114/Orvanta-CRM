@@ -192,6 +192,44 @@ export async function buildMoves(db, { user, org }) {
   for (const r of await of('changerequests')) {
     if (r.status === 'approved' && Number(r.amount) > 0) add({ key: `cr:${r.id}`, kind: 'money', score: 90, amount: Number(r.amount), title: `Bill change request: ${r.title}`, why: 'Approved by the client, not invoiced yet', hi: { title: `बदलाव का बिल बनाएँ: ${r.title}`, why: 'क्लाइंट ने मंज़ूर किया, बिल बाकी' }, to: `/app/r/changerequests/${r.id}` });
   }
+  // Construction: finished milestones to bill, material requests waiting on a manager.
+  for (const ms of await of('milestones')) {
+    if (ms.status === 'done' && Number(ms.amount) > 0) add({ key: `ms:${ms.id}`, kind: 'money', score: 97, amount: Number(ms.amount), title: `Raise the bill for ${ms.title}`, why: 'Milestone done, not billed yet', hi: { title: `${ms.title} का बिल बनाएँ`, why: 'काम पूरा, बिल बाकी' }, to: `/app/r/milestones/${ms.id}` });
+  }
+  const indents = (await of('indents')).filter((i) => i.status === 'requested');
+  if (indents.length && ['owner', 'manager'].includes(user.role)) add({ key: `indents:${today}`, kind: 'work', score: 83, title: `Approve ${indents.length} material request${indents.length > 1 ? 's' : ''}`, why: indents.slice(0, 3).map((i) => i.title).join(', '), hi: { title: `${indents.length} सामग्री माँग मंज़ूर करें`, why: indents.slice(0, 3).map((i) => i.title).join(', ') }, to: '/app/r/indents?view=board' });
+  // Vehicles: every paper that lapses (insurance, permit, fitness, PUC, road tax).
+  const PAPERS = [['insuranceExpiry', 'Insurance'], ['permitExpiry', 'Permit'], ['fitnessExpiry', 'Fitness certificate'], ['pucExpiry', 'PUC'], ['roadTaxExpiry', 'Road tax']];
+  for (const v of await of('vehicles')) {
+    for (const [k, what] of PAPERS) {
+      if (!v[k] || v[k] > plus(15) || v[k] < plus(-30) || schema.vehicles.alert === k) continue;
+      const c = person(v.customerId);
+      add({ key: `paper:${v.id}:${k}:${v[k]}`, kind: c ? 'sales' : 'work', score: 76 + (v[k] < today ? 10 : 0), title: `${what} for ${v.plate} ${v[k] < today ? 'has lapsed' : 'is due'}`, why: `${v[k] < today ? 'Lapsed' : 'Expires'} ${v[k]}${c ? ` · ${c.name}` : ''}`, hi: { title: `${v.plate}: ${what} ${v[k] < today ? 'ख़त्म' : 'जल्द ख़त्म'}`, why: v[k] }, to: `/app/r/vehicles/${v.id}`, contact: contact(c, { customerId: v.customerId }), message: c ? { en: `Hi ${first(c.name)}, ${org.name} here. The ${what.toLowerCase()} for your vehicle ${v.plate} ${v[k] < today ? 'lapsed' : 'expires'} on ${v[k]}. We can renew it for you. Shall we?`, hi: `नमस्ते ${first(c.name)} जी, ${org.name} से। आपकी गाड़ी ${v.plate} का ${what} ${v[k]} को ख़त्म ${v[k] < today ? 'हो गया' : 'हो रहा है'}। हम नवीनीकरण करा दें?` } : null });
+    }
+  }
+  if (org.industry === 'logistics') {
+    for (const o of await of('orders')) {
+      if (o.status === 'delivered' && !o.podReceived && o.deliveredOn && o.deliveredOn <= plus(-3)) add({ key: `pod:${o.id}`, kind: 'work', score: 84, title: `Collect proof of delivery for ${o.lrNumber || o.number}`, why: `Delivered ${o.deliveredOn}; billing waits on the POD`, hi: { title: `${o.lrNumber || o.number} की POD लें`, why: `${o.deliveredOn} को पहुँचा` }, to: `/app/r/orders/${o.id}` });
+    }
+  }
+  if (org.industry === 'automotive') {
+    for (const o of await of('orders')) {
+      if (o.status !== 'ready' || daysSince(o.updatedAt) < 1) continue;
+      const c = person(o.customerId);
+      add({ key: `collect:${o.id}`, kind: 'care', score: 79, title: `${c?.name || 'Customer'} to collect their vehicle`, why: `Ready for ${daysSince(o.updatedAt)} day${daysSince(o.updatedAt) > 1 ? 's' : ''}`, hi: { title: `${c?.name || 'ग्राहक'} गाड़ी ले जाएँ`, why: 'गाड़ी तैयार है' }, to: `/app/r/orders/${o.id}`, contact: contact(c, { customerId: o.customerId }), message: c ? { en: `Hi ${first(c.name)}, your vehicle is ready at ${org.name}. Please collect it at your convenience; the bill will be ready at the desk.`, hi: `नमस्ते ${first(c.name)} जी, आपकी गाड़ी ${org.name} पर तैयार है। सुविधा अनुसार ले जाएँ।` } : null });
+    }
+  }
+  // Events: vendors still unconfirmed in the last week.
+  for (const r of await of('runsheet')) {
+    if (r.status !== 'planned' || !r.date || r.date > plus(7) || r.date < today) continue;
+    add({ key: `vendor:${r.id}`, kind: 'work', score: 88, title: `Confirm ${r.title}`, why: `Needed on ${r.date}, vendor not confirmed`, hi: { title: `${r.title} पक्का करें`, why: `${r.date} को चाहिए` }, to: `/app/r/runsheet/${r.id}` });
+  }
+  // NGOs: thank every donor, and watch foreign money.
+  for (const d of await of('donations')) {
+    const c = person(d.customerId);
+    if (!d.thanked && d.date >= plus(-14)) add({ key: `thank:${d.id}`, kind: 'care', score: 77, amount: Number(d.amount) || 0, title: `Thank ${c?.name || 'the donor'}`, why: `${rs(d.amount)} on ${d.date}${d.section === '80G' ? ' · send the 80G receipt' : ''}`, hi: { title: `${c?.name || 'दानदाता'} को धन्यवाद दें`, why: `${rs(d.amount)} का दान` }, to: `/app/r/donations/${d.id}`, contact: contact(c, { customerId: d.customerId }), message: c ? { en: `Dear ${first(c.name)}, thank you for your gift of ${rs(d.amount)} to ${org.name}. It goes straight to ${d.programme || 'our work'}. ${d.section === '80G' ? 'Your 80G receipt is attached. ' : ''}We will share how it helped.`, hi: `प्रिय ${first(c.name)} जी, ${org.name} को ${rs(d.amount)} के दान के लिए हार्दिक धन्यवाद। ${d.section === '80G' ? 'आपकी 80G रसीद संलग्न है। ' : ''}हम बताते रहेंगे कि इससे क्या मदद हुई।` } : null });
+    if (d.foreign && d.date >= plus(-7)) add({ key: `fcra:${d.id}`, kind: 'work', score: 91, title: `Foreign contribution from ${c?.name || 'a donor'}`, why: 'Must arrive in your FCRA account and be reported; do not mix it with Indian funds', hi: { title: 'विदेशी अंशदान', why: 'FCRA खाते में ही आना चाहिए' }, to: `/app/r/donations/${d.id}` });
+  }
   for (const l of await of('labs')) {
     if (l.status !== 'reported') continue;
     const c = person(l.customerId);

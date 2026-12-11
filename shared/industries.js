@@ -238,6 +238,7 @@ for (const p of LIST) {
   p.apps = extra.apps || [];
   p.modules = [...p.modules, ...(extra.modules || [])];
   p.extend = { ...p.extend };
+  p.docs = { ...p.docs, ...extra.docs };
   for (const [key, fields] of Object.entries(extra.extend || {})) p.extend[key] = [...(p.extend[key] || []), ...fields];
 }
 
