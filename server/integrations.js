@@ -148,7 +148,7 @@ export async function dailyJob(request, env, buildMoves) {
   const today = todayIST();
   const inDays = (n) => todayIST(new Date(Date.now() + n * 86400000));
   let sent = 0;
-  const work = { invoices: 0, leads: 0, reminders: 0 };
+  const work = { invoices: 0, leads: 0, reminders: 0, otaBookings: 0 };
   for (const org of await db.all('SELECT * FROM orgs WHERE is_platform = 0 AND suspended = 0')) {
     if (!entitlement(org, pricing, today).readOnly) {
       const done = await dailyConnectors(env, db, org);

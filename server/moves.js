@@ -123,6 +123,17 @@ export async function buildMoves(db, { user, org }) {
   }
   const costly = (await of('recipes')).filter((r) => r.foodCostPct > 40);
   if (costly.length) add({ key: `foodcost:${today}`, kind: 'stock', score: 50, title: `${costly.length} dish${costly.length > 1 ? 'es' : ''} above 40% food cost`, why: costly.slice(0, 3).map((r) => `${r.name} ${r.foodCostPct}%`).join(', '), hi: { title: `${costly.length} व्यंजनों की लागत 40% से ज़्यादा`, why: costly.slice(0, 3).map((r) => r.name).join(', ') }, to: '/app/r/recipes' });
+  if (schema.invoices?.fields.some((f) => f.name === 'ewayBill')) {
+    for (const inv of await of('invoices')) {
+      if (inv.docType !== 'tax-invoice' || inv.status === 'cancelled' || inv.ewayBill || !(Number(inv.total) > 50000) || inv.date < plus(-15)) continue;
+      add({ key: `eway:${inv.id}`, kind: 'work', score: 86, title: `E-way bill for ${inv.number}`, why: `${rs(inv.total)} of goods; needed before they move`, hi: { title: `${inv.number} का ई-वे बिल`, why: `${rs(inv.total)} का माल; भेजने से पहले ज़रूरी` }, to: `/app/r/invoices/${inv.id}` });
+    }
+  }
+  for (const m of await of('machines')) {
+    if (m.status === 'breakdown') add({ key: `breakdown:${m.id}:${today}`, kind: 'work', score: 94, title: `${m.name} is down`, why: 'Marked breakdown. Get it repaired or move the work', hi: { title: `${m.name} बंद है`, why: 'ब्रेकडाउन। मरम्मत कराएँ या काम दूसरी मशीन पर डालें' }, to: `/app/r/machines/${m.id}` });
+  }
+  const held = (await of('inspections')).filter((q) => q.result === 'hold');
+  if (held.length) add({ key: `qchold:${today}`, kind: 'work', score: 80, title: `${held.length} lot${held.length > 1 ? 's' : ''} on quality hold`, why: held.slice(0, 3).map((q) => q.title).join(', '), hi: { title: `${held.length} लॉट गुणवत्ता जाँच में रुके`, why: held.slice(0, 3).map((q) => q.title).join(', ') }, to: '/app/r/inspections' });
   for (const l of await of('labs')) {
     if (l.status !== 'reported') continue;
     const c = person(l.customerId);

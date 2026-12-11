@@ -67,7 +67,7 @@ const LIST = [
       terms: { leads: ['Enquiries', 'Enquiry'], customers: ['Guests', 'Guest'], orders: ['Folios', 'Folio'], products: ['Services & stock', 'Item'] }, tax: 12,
       extend: { customers: ['idType:aadhaar|passport|driving-licence|voter-id ID type', 'idNumber ID number', 'preferences:ta'] },
       modules: [
-        mod('stays', 'Reservations', 'Reservation', ['customerId:>customers* Guest', 'room:t*', 'checkIn:d* Check-in', 'checkOut:d* Check-out', 'status:booked|in-house|checked-out|cancelled=booked', 'rate:m Nightly rate', 'channel:direct|ota|agent|walk-in'], { clash: { by: 'room', date: 'checkIn', endDate: 'checkOut' }, board: 'status' }),
+        mod('stays', 'Reservations', 'Reservation', ['customerId:>customers* Guest', 'room:t*', 'checkIn:d* Check-in', 'checkOut:d* Check-out', 'status:booked|in-house|checked-out|cancelled=booked', 'rate:m Nightly rate', 'channel:direct|ota|agent|walk-in'], { clash: { by: 'room', date: 'checkIn', endDate: 'checkOut' }, board: 'status', number: 'RS', doc: { title: 'Guest registration card', show: ['room', 'checkIn', 'checkOut', 'adults', 'children', 'mealPlan', 'rate', 'advance', 'purpose', 'arrivingFrom', 'nextDestination', 'channel', 'otaRef'], items: [], footer: 'I agree to the hotel’s terms, check-out time and house rules. Foreign nationals: details are reported in Form C as required by law.', sign: 'Guest signature' } }),
         mod('housekeeping', 'Housekeeping', 'Room task', ['room:t*', 'status:dirty|cleaning|ready|maintenance=dirty', 'date:d', 'assignee:u', 'notes:ta'], { board: 'status', icon: 'check' }),
       ],
     }),

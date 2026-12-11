@@ -193,3 +193,51 @@ test('restaurant: recipe food cost is worked out; platform payouts computed and 
   assert.ok(moves.some((m) => m.key.startsWith('foodcost:')));
   await t.ok('POST', 'r/reservations', { name: 'Mehra', table: 'T4', date: todayIST(), start: '20:00', end: '21:30', guests: 4, status: 'waitlist', occasion: 'anniversary' });
 });
+
+test('hotel: room calendars go out as iCal and booking-site calendars come in; clashes become overbooking alerts; seasonal rates bill', async () => {
+  const a = await app();
+  const t = await a.tenant('hotel');
+  const me = await t.ok('GET', 'me');
+  await t.ok('POST', 'r/seasons', { name: 'Winter peak', from: day(-30), to: day(30), roomKind: 'Deluxe', rate: 5200 });
+  const room = await t.ok('POST', 'r/rooms', { name: '101', kind: 'Deluxe', rate: 4000, icalImport: ['https://www.airbnb.co.in/calendar/ical/123.ics?s=abc'] });
+  const g = await t.ok('POST', 'r/customers', { name: 'Ira Sen', phone: '9000000031' });
+  const stay = await t.ok('POST', 'r/stays', { customerId: g.id, roomId: room.id, room: '101', checkIn: day(-2), checkOut: day(1), status: 'in-house' });
+  assert.match(stay.number, /^RS\//);
+  const feed = await a.client()('GET', `public/ical/${me.org.publicKey}/${room.id}.ics`);
+  assert.equal(feed.status, 200);
+  assert.match(feed.body, new RegExp(`DTSTART;VALUE=DATE:${day(-2).replaceAll('-', '')}`));
+  assert.ok(!feed.body.includes('Ira'), 'no guest names in the feed');
+
+  const ics = (s, e, uid) => `BEGIN:VEVENT\r\nUID:${uid}\r\nDTSTART;VALUE=DATE:${s.replaceAll('-', '')}\r\nDTEND;VALUE=DATE:${e.replaceAll('-', '')}\r\nSUMMARY:Reserved\r\nEND:VEVENT\r\n`;
+  a.env.fetch = async (url) => (url.includes('airbnb') ? new Response(`BEGIN:VCALENDAR\r\n${ics(day(5), day(8), 'abnb-1')}${ics(day(0), day(2), 'abnb-2')}END:VCALENDAR`) : new Response('{}'));
+  assert.equal((await t.ok('POST', 'connectors/ical/pull')).added, 1);
+  assert.equal((await t.ok('POST', 'connectors/ical/pull')).added, 0, 'no duplicates');
+  const stays = (await t.ok('GET', 'r/stays')).items;
+  assert.ok(stays.some((s) => s.checkIn === day(5) && s.channel === 'ota'));
+  assert.ok((await t.ok('GET', 'r/tasks')).items.some((x) => x.title.startsWith('Overbooking: 101')), 'clash raised as an urgent task');
+
+  await t.ok('PUT', `r/stays/${stay.id}`, { rate: '' });
+  const bill = await t.ok('POST', 'x/bill', { id: stay.id, mode: 'cash' });
+  assert.equal(bill.lines[0].price, 5200, 'winter peak rate for a Deluxe room');
+});
+
+test('manufacturing and distributors: QC holds, breakdowns and missing e-way bills surface; price lists print', async () => {
+  const a = await app();
+  const t = await a.tenant('manufacturing');
+  const m = await t.ok('POST', 'r/machines', { name: 'CNC-2', status: 'breakdown' });
+  await t.ok('POST', 'r/downtime', { machineId: m.id, date: todayIST(), from: '10:00', reason: 'breakdown', hours: 3 });
+  const qc = await t.ok('POST', 'r/inspections', { title: 'Lot 44 brackets', date: todayIST(), result: 'hold', checks: [{ parameter: 'Hole dia', spec: '8.0±0.1', actual: '8.2', ok: false }] });
+  assert.match(qc.number, /^QC\//);
+  const c = await t.ok('POST', 'r/customers', { name: 'Buyer' });
+  const inv = await t.ok('POST', 'r/invoices', { docType: 'tax-invoice', customerId: c.id, date: todayIST(), items: [{ desc: 'Brackets', qty: 1000, price: 80 }], gstRate: 18 });
+  const moves = (await t.ok('GET', 'moves')).items;
+  for (const k of [`breakdown:${m.id}`, 'qchold:', `eway:${inv.id}`]) assert.ok(moves.some((x) => x.key.startsWith(k)), k);
+  await t.ok('PUT', `r/invoices/${inv.id}`, { ewayBill: '231234567890', vehicle: 'MH12AB1234' });
+  assert.ok(!(await t.ok('GET', 'moves')).items.some((x) => x.key === `eway:${inv.id}`));
+
+  const d = await a.tenant('msme');
+  const p = await d.ok('POST', 'r/products', { name: 'Detergent 1kg', price: 120 });
+  await d.ok('POST', 'r/pricelists', { name: 'Dealer Q4', forType: 'dealer', items: [{ productId: p.id, price: 98, minQty: 24, scheme: '12+1' }] });
+  const dc = await d.ok('POST', 'r/challans', { customerId: (await d.ok('POST', 'r/customers', { name: 'Dealer A' })).id, date: todayIST(), items: [{ desc: 'Detergent', qty: 240 }] });
+  assert.match(dc.number, /^DC\//);
+});

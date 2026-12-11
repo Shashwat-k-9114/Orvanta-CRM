@@ -400,6 +400,14 @@ function Detail({ type, id, def }) {
         </div>
       )}
 
+      {type === 'rooms' && !isNew && (
+        <section className="card share">
+          <p>Paste this link into Airbnb, Booking.com, MakeMyTrip or your channel manager as an imported calendar, so a booking here closes the room there.</p>
+          <input readOnly aria-label="Room calendar link" value={`${window.location.origin}/api/public/ical/${org.publicKey}/${id}.ics`} onFocus={(e) => e.target.select()} />
+          <button className="b" onClick={() => navigator.clipboard.writeText(`${window.location.origin}/api/public/ical/${org.publicKey}/${id}.ics`).then(() => toast('Link copied'))}>Copy</button>
+          <button className="b" disabled={busy} onClick={() => run(async () => { const r = await api('connectors/ical/pull', { method: 'POST' }); toast(r.added ? `${r.added} booking-site reservations added` : 'Calendars are up to date'); })}>Sync booking sites now</button>
+        </section>
+      )}
       {def.shareable && !isNew && (
         <section className="card share">
           {shareUrl ? (

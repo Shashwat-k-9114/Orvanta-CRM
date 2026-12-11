@@ -5,6 +5,7 @@ import { todayIST } from '../shared/money.js';
 import { MANAGERS } from '../shared/schema.js';
 import { json, fail, readJson, now } from './util.js';
 import { store, audit } from './store.js';
+import { icalImport } from './ical.js';
 
 const http = (env) => env.fetch || fetch;
 const GRAPH = 'https://graph.facebook.com/v21.0';
@@ -150,7 +151,8 @@ export async function sendReminders(env, db, org, today = todayIST()) {
 
 /** Everything the daily job does per business that does not need email. */
 export async function dailyConnectors(env, db, org) {
-  const out = { invoices: 0, leads: 0, reminders: 0 };
+  const out = { invoices: 0, leads: 0, reminders: 0, otaBookings: 0 };
+  try { out.otaBookings = await icalImport(env, db, org); } catch (e) { console.error('[ical]', org.id, e.message); }
   try { out.invoices = await runRecurring(db, org); } catch (e) { console.error('[recurring]', org.id, e.message); }
   if (connectorsOf(org).indiamart?.key) { try { out.leads = await indiamartPull(env, db, org, 26); } catch (e) { console.error('[indiamart]', org.id, e.message); } }
   try { out.reminders = await sendReminders(env, db, org); } catch (e) { console.error('[reminders]', org.id, e.message); }
@@ -207,6 +209,10 @@ export async function connectorRoutes(request, env, { user, org }, action, sub) 
       await api.create('activities', { kind: 'whatsapp', summary: text(body.text, 500), customerId: body.customerId || undefined, leadId: body.leadId || undefined }, user).catch(() => null);
     }
     return json({ ok: true, id });
+  }
+  if (action === 'ical' && sub === 'pull' && request.method === 'POST') {
+    if (!MANAGERS.includes(user.role)) fail(403, 'Only an owner or manager can sync calendars');
+    return json({ ok: true, added: await icalImport(env, db, org) });
   }
   if (action === 'indiamart' && sub === 'pull' && request.method === 'POST') {
     if (!MANAGERS.includes(user.role)) fail(403, 'Only an owner or manager can fetch leads');

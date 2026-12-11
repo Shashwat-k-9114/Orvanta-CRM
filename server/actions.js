@@ -232,7 +232,9 @@ const HANDLERS = {
     const room = folio.room && record[folio.room[0]] ? await api.get(folio.room[1], record[folio.room[0]]) : null;
     const lines = [];
     if (folio.from) {
-      const rate = Number(record.rate) || Number(room?.rate) || 0;
+      // A seasonal rate for the room type applies when the booking has no rate of its own.
+      const season = !Number(record.rate) && api.schema.seasons && (await api.list('seasons')).find((x) => x.from <= record[folio.from] && record[folio.from] <= x.to && (!x.roomKind || x.roomKind === room?.kind));
+      const rate = Number(record.rate) || Number(season?.rate) || Number(room?.rate) || 0;
       const count = days(record[folio.from], todayIST());
       if (rate) lines.push({ desc: `${folio.unit === 'night' ? 'Room' : 'Bed'} charges, ${count} ${folio.unit}${count > 1 ? 's' : ''}`, qty: count, price: rate });
     }

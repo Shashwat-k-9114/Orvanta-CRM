@@ -1,4 +1,5 @@
 import { connectorRoutes, whatsappOn, connectorsOf } from './connectors.js';
+import { icalFeed } from './ical.js';
 import { BRAND } from '../shared/brand.js';
 import { buildSchema, can, validate, MANAGERS } from '../shared/schema.js';
 import { entitlement, PAID_PLANS, READ_ONLY_MESSAGE } from '../shared/pricing.js';
@@ -185,9 +186,9 @@ async function recordRoutes(request, env, { user, org }, type, id, action) {
   if (method === 'PUT') {
     const { data, error } = validate(def, await readJson(request), { partial: true });
     if (error) fail(400, error);
-    // Issued tax invoices are immutable apart from status and notes; cancel and reissue instead.
+    // Issued tax invoices are immutable apart from status, notes and transport details (e-way bill); cancel and reissue instead.
     if (type === 'invoices' && record.docType === 'tax-invoice') {
-      const locked = Object.keys(data).filter((k) => !['status', 'notes', 'dueDate'].includes(k) && JSON.stringify(data[k]) !== JSON.stringify(record[k] ?? ''));
+      const locked = Object.keys(data).filter((k) => !['status', 'notes', 'dueDate', 'ewayBill', 'vehicle', 'transporter', 'distanceKm'].includes(k) && JSON.stringify(data[k]) !== JSON.stringify(record[k] ?? ''));
       if (locked.length) fail(409, 'A tax invoice cannot be edited. Cancel it and raise a new one.');
     }
     if (type === 'products') await uniqueBarcode(api, data, id);
@@ -422,6 +423,7 @@ async function route(request, env) {
     if (b === 'pricing') return json({ ...(await loadPricing(env.db)), coupons: undefined });
     if (b === 'lead') return publicLead(request, env, c || '');
     if (b === 'share') return publicShare(request, env, c || '', d);
+    if (b === 'ical' && method === 'GET') return icalFeed(env, c || '', d || '');
   }
   if (a === 'auth' && b === 'forgot' && method === 'POST') return forgotPassword(request, env);
   if (a === 'auth' && b === 'reset' && method === 'POST') return resetPassword(request, env);
