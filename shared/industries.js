@@ -107,7 +107,7 @@ const LIST = [
       stages: ['new', 'contacted', 'qualified', 'quoted', 'negotiation', 'won', 'lost'], tax: 5,
       extend: { customers: ['passportNo Passport number', 'passportExpiry:d Passport expiry'] },
       modules: [
-        mod('itineraries', 'Itineraries', 'Itinerary', ['title:t*', 'customerId:>customers Traveller', 'destination', 'startDate:d Start date', 'plan:ta Day-by-day plan', 'inclusions:l', 'exclusions:l'], { icon: 'map' }),
+        mod('itineraries', 'Itineraries', 'Itinerary', ['title:t*', 'customerId:>customers Traveller', 'destination', 'startDate:d Start date', 'plan:ta Day-by-day plan', 'inclusions:l', 'exclusions:l'], { icon: 'map', doc: { title: 'Your itinerary', show: ['destination', 'startDate', 'endDate', 'travellers', 'plan', 'inclusions', 'exclusions', 'price'], items: ['days'], footer: 'Prices are per the itinerary above and subject to availability at the time of booking.', sign: false } }),
         mod('departures', 'Fixed departures', 'Departure', ['title:t* Tour', 'startDate:d*', 'seats:n', 'price:m Price per person', 'status:open|filling|full|departed=open'], { alert: 'startDate' }),
       ],
     }),

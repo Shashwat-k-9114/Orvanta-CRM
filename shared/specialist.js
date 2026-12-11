@@ -45,6 +45,19 @@ const downtime = mod('downtime', 'Machine downtime', 'Downtime', ['machineId:>ma
 const pricelists = mod('pricelists', 'Price lists', 'Price list', ['name:t*', 'forType:dealer|distributor|retailer|direct|all=dealer For', 'validFrom:d Valid from', 'validTo:d Valid to', items('items', 'Rates', [['productId', 'Item', 'product'], ['price', 'Rate', 'number'], ['minQty', 'Min qty', 'number'], ['scheme', 'Scheme']])], { icon: 'quote', write: 'ops', doc: { title: 'Price list', sign: false } });
 const eway = ['ewayBill E-way bill number', 'vehicle Vehicle number', 'transporter', 'distanceKm:n Distance (km)'];
 
+/* ---------- travel ---------- */
+const days = items('days', 'Day by day', [['day', 'Day', 'number'], ['date', 'Date'], ['city', 'City'], ['plan', 'Plan for the day'], ['stay', 'Stay'], ['meals', 'Meals']]);
+const costing = items('costing', 'Costing (internal)', [['service', 'Service'], ['supplier', 'Supplier'], ['cost', 'Cost', 'number'], ['sell', 'Sell', 'number']]);
+const servicebookings = mod('servicebookings', 'Supplier bookings', 'Supplier booking', ['title:t* Service', 'orderId:>orders Trip booking', 'customerId:>customers Lead traveller', 'kind:hotel|flight|train|cab|activity|visa|insurance|other=hotel Type', 'vendorId:>vendors Supplier', 'serviceDate:d* Service date', 'confirmationNo Confirmation number', 'status:requested|confirmed|vouchered|cancelled=requested', 'cost:m', 'paidToSupplier:b Paid to supplier', 'details:ta'], { number: 'SV', board: 'status', icon: 'check', list: ['title', 'kind', 'serviceDate', 'status', 'cost'], doc: { title: 'Service voucher', show: ['title', 'kind', 'serviceDate', 'confirmationNo', 'vendorId', 'details'], footer: 'Please present this voucher at check-in or pick-up.', sign: false } });
+
+/* ---------- startups, schools, field teams ---------- */
+const certificates = mod('certificates', 'Certificates', 'Certificate', ['customerId:>customers* Student', 'kind:transfer|bonafide|character|fee-paid|other=bonafide Certificate', 'date:d*', 'purpose', 'conduct:excellent|good|satisfactory=good', 'lastClass Class last studied', 'leavingDate:d Date of leaving', 'remarks:ta'], { number: 'CT', icon: 'quote', write: 'ops', doc: { title: 'Certificate', footer: 'This is to certify that the details above are true as per our records.', sign: 'Principal' } });
+const homework = mod('homework', 'Homework & diary', 'Homework', ['title:t*', 'batch:t* Class / section', 'subject', 'date:d*', 'due:d', 'details:ta', 'teacher'], { icon: 'file', list: ['title', 'batch', 'subject', 'due'] });
+const placements = mod('placements', 'Placements', 'Placement', ['company:t*', 'customerId:>customers* Student', 'role', 'ctc:m Package (₹ a year)', 'date:d Drive date', 'status:applied|shortlisted|interviewing|offered|joined|rejected=applied', 'notes:ta'], { board: 'status', icon: 'case', list: ['company', 'customerId', 'role', 'status', 'ctc'] });
+const beats = mod('beats', 'Beat plans', 'Beat', ['name:t* Beat', 'weekday:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday=Monday', 'assignee:u Sales rep', 'area', 'outlets:l Outlets in visit order'], { icon: 'map', write: 'ops', list: ['name', 'weekday', 'assignee', 'area'] });
+const expenseclaims = mod('expenseclaims', 'Travel claims', 'Travel claim', ['title:t* For', 'userId:u Staff member', 'date:d*', 'km:n Distance (km)', 'ratePerKm:n=4 Rate per km', 'allowance:m Daily allowance', 'other:m Other (toll, parking, food)', 'amount:m Total claimed', 'status:submitted|approved|paid|rejected=submitted', 'notes:ta'], { board: 'status', icon: 'wallet', list: ['title', 'userId', 'date', 'amount', 'status'] });
+const audits = mod('audits', 'Outlet audits', 'Outlet audit', ['customerId:>customers* Outlet', 'date:d*', 'shelfShare:n Our shelf share %', 'stockOk:b Our stock available', 'competitorActivity:ta Competitor activity', 'photoNote:ta Display notes'], { icon: 'check', list: ['customerId', 'date', 'shelfShare', 'stockOk'] });
+
 const school = [
   mod('staff', 'Teachers & staff', 'Staff member', ['name:t*', 'role:teacher|admin|support|driver=teacher', 'subject', 'phone:p', 'email:e', 'joined:d', 'salary:m Monthly salary'], { icon: 'users', write: 'ops' }),
   mod('timetable', 'Timetable', 'Period', ['subject:t*', 'batch:t* Class / batch', 'teacher:t*', 'weekday:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday=Monday', 'start:tm*', 'end:tm*', 'room'], { clash: { by: 'teacher', date: 'weekday', start: 'start', end: 'end', weekly: true }, board: 'weekday', icon: 'calendar' }),
@@ -96,9 +109,12 @@ export function appsFor(pack, stock) {
 const WITH_FIELD = ['general', 'msme', 'manufacturing', 'startup', 'realestate', 'construction', 'retail', 'fieldsales'];
 const unique = (list) => [...new Set(list)];
 
-SPECIALIST.education = { apps: ['classes', 'attendance', 'exams', 'fees'], modules: [fees, ...school], extend: { customers: ['rollNo Roll number', 'routeId:>routes Transport route'] } };
-SPECIALIST.college = SPECIALIST.education;
-SPECIALIST.fieldsales = { apps: ['field'] };
+const studentFields = ['rollNo Roll number', 'routeId:>routes Transport route', 'admissionNo Admission number', 'bloodGroup:A+|A-|B+|B-|AB+|AB-|O+|O- Blood group', 'concession:n Fee concession %', 'motherName Mother’s name', 'fatherName Father’s name'];
+SPECIALIST.education = { apps: ['classes', 'attendance', 'exams', 'fees'], modules: [fees, ...school, certificates, homework], extend: { customers: studentFields } };
+SPECIALIST.college = { apps: ['classes', 'attendance', 'exams', 'fees'], modules: [fees, ...school, certificates, placements], extend: { customers: [...studentFields.filter((f) => !f.startsWith('routeId')), 'routeId:>routes Transport route', 'enrolmentNo University enrolment number', 'semester:n'] } };
+SPECIALIST.fieldsales = { apps: ['field'], modules: [beats, expenseclaims, audits] };
+SPECIALIST.startup = { modules: [contracts], extend: { subscriptions: ['plan', 'seats:n', 'health:green|amber|red=green Account health', 'churnReason:price|product-gap|went-to-competitor|shut-down|no-usage|other Churn reason', 'owner:u Account owner'] } };
+SPECIALIST.travel = { modules: [servicebookings, contracts], extend: { itineraries: ['endDate:d End date', 'travellers:n', days, costing, 'price:m Package price'], orders: ['travelDate:d Travel date', 'returnDate:d Return date', 'pax:n Travellers', 'tcs:m TCS collected (overseas)'] } };
 
 for (const slug of WITH_INVENTORY) {
   const s = (SPECIALIST[slug] ||= {});

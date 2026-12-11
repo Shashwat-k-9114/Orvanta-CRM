@@ -272,6 +272,8 @@ progress { width: 100%; accent-color: var(--green); }
 .print-sheet .doc-fields th, .print-sheet .doc-fields td { text-align: left; vertical-align: top; }
 .print-sheet .doc-fields th { width: 32%; color: #444; font-weight: 600; }
 .print-sheet h3 { font-size: 14px; margin: 12px 0 4px; }
+.print-sheet .doc-table th, .print-sheet .doc-table td { text-align: left; }
+.print-sheet .doc-table .r { text-align: right; }
 .print-sheet .total { font-size: 17px; font-weight: 800; }
 .print-sheet .pre { white-space: pre-wrap; }
 .print-sheet .sign { margin-top: 60px; text-align: right; }

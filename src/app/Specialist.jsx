@@ -140,9 +140,9 @@ export function RecordDoc({ type, record, onClose }) {
       {tables.map((t) => (
         <section key={t.name}>
           <h3>{t.label}</h3>
-          <table>
-            <thead><tr>{t.columns.filter((c) => !c.internal).map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
-            <tbody>{record[t.name].map((row, i) => <tr key={i}>{t.columns.filter((c) => !c.internal).map((c) => <td key={c.key}>{c.type === 'checkbox' ? (row[c.key] ? '✓' : '') : String(row[c.key] ?? '')}</td>)}</tr>)}</tbody>
+          <table className="doc-table">
+            <thead><tr>{t.columns.filter((c) => !c.internal).map((c) => <th key={c.key} className={c.type === 'number' ? 'r' : undefined}>{c.label}</th>)}</tr></thead>
+            <tbody>{record[t.name].map((row, i) => <tr key={i}>{t.columns.filter((c) => !c.internal).map((c) => <td key={c.key} className={c.type === 'number' ? 'r' : undefined}>{c.type === 'checkbox' ? (row[c.key] ? '✓' : '') : c.type === 'product' ? <RefName to="products" id={row[c.key]} /> : String(row[c.key] ?? '')}</td>)}</tr>)}</tbody>
           </table>
         </section>
       ))}

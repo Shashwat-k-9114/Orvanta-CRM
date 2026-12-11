@@ -39,6 +39,10 @@ export function store(db, org) {
       const portionCost = Math.round((batch / Math.max(1, Number(data.portions) || 1)) * 100) / 100;
       return { ...data, portionCost, foodCostPct: Number(data.menuPrice) > 0 ? Math.round((portionCost / Number(data.menuPrice)) * 1000) / 10 : null };
     }
+    if (type === 'expenseclaims') {
+      const worked = (Number(data.km) || 0) * (Number(data.ratePerKm) || 0) + (Number(data.allowance) || 0) + (Number(data.other) || 0);
+      return worked ? { ...data, amount: Math.round(worked * 100) / 100 } : data;
+    }
     if (type === 'onlineorders' && Number(data.amount) > 0 && data.commissionPct !== undefined && data.commissionPct !== '' && !(Number(data.payout) > 0)) {
       return { ...data, payout: Math.round(Number(data.amount) * (1 - Number(data.commissionPct) / 100) * 100) / 100 };
     }

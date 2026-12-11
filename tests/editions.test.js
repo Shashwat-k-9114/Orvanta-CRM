@@ -241,3 +241,44 @@ test('manufacturing and distributors: QC holds, breakdowns and missing e-way bil
   const dc = await d.ok('POST', 'r/challans', { customerId: (await d.ok('POST', 'r/customers', { name: 'Dealer A' })).id, date: todayIST(), items: [{ desc: 'Detergent', qty: 240 }] });
   assert.match(dc.number, /^DC\//);
 });
+
+test('startups, travel, schools, colleges and field teams: their own records, documents and moves', async () => {
+  const a = await app();
+  const s = await a.tenant('startup');
+  const acct = await s.ok('POST', 'r/customers', { name: 'Brightlane', phone: '9000000041' });
+  await s.ok('POST', 'r/subscriptions', { title: 'Brightlane Pro', customerId: acct.id, mrr: 25000, status: 'past-due', renewal: day(-5), seats: 20 });
+  await s.ok('POST', 'r/subscriptions', { title: 'Brightlane Labs', customerId: acct.id, mrr: 9000, status: 'active', health: 'red' });
+  const sm = (await s.ok('GET', 'moves')).items;
+  assert.ok(sm.some((m) => m.kind === 'money' && m.amount === 25000));
+  assert.ok(sm.some((m) => m.title === 'Save Brightlane'));
+
+  const t = await a.tenant('travel');
+  const tr = await t.ok('POST', 'r/customers', { name: 'Neel Kapoor', phone: '9000000042', passportNo: 'Z1234567', passportExpiry: day(120) });
+  const trip = await t.ok('POST', 'r/orders', { title: 'Bali 6N', customerId: tr.id, travelDate: day(30), returnDate: day(36), pax: 2 });
+  const it = await t.ok('POST', 'r/itineraries', { title: 'Bali 6N', customerId: tr.id, destination: 'Bali', startDate: day(30), days: [{ day: 1, city: 'Ubud', plan: 'Arrive, rice terraces' }], costing: [{ service: 'Villa', cost: 40000, sell: 52000 }] });
+  assert.equal(it.days[0].city, 'Ubud');
+  const v = await t.ok('POST', 'r/servicebookings', { title: 'Ubud villa 3N', orderId: trip.id, kind: 'hotel', serviceDate: day(5), status: 'requested' });
+  assert.match(v.number, /^SV\//);
+  const tm = (await t.ok('GET', 'moves')).items;
+  assert.ok(tm.some((m) => m.key === `svc:${v.id}`), 'unconfirmed supplier booking');
+  assert.ok(tm.some((m) => m.key === `passport:${trip.id}`), 'passport will not last 6 months past travel');
+
+  const e = await a.tenant('education');
+  const st = await e.ok('POST', 'r/customers', { name: 'Aarav', batch: '7-B', admissionNo: 'A-1021', concession: 10 });
+  const cert = await e.ok('POST', 'r/certificates', { customerId: st.id, kind: 'bonafide', date: todayIST(), purpose: 'Passport application' });
+  assert.match(cert.number, /^CT\//);
+  await e.ok('POST', 'r/homework', { title: 'Fractions worksheet', batch: '7-B', subject: 'Maths', date: todayIST(), due: day(2) });
+
+  const c = await a.tenant('college');
+  const cs = await c.ok('POST', 'r/customers', { name: 'Priya', semester: 7, enrolmentNo: 'BIT/2023/114' });
+  await c.ok('POST', 'r/placements', { company: 'Infosys', customerId: cs.id, role: 'Systems engineer', ctc: 650000, status: 'offered' });
+  assert.equal((await c('POST', 'r/homework', { title: 'x', batch: 'y', date: todayIST() })).status, 404, 'colleges have placements, not school homework');
+
+  const f = await a.tenant('fieldsales');
+  await f.ok('POST', 'r/beats', { name: 'Sector 18 Noida', weekday: 'Tuesday', outlets: ['Sharma Stores', 'Gupta Mart'] });
+  const claim = await f.ok('POST', 'r/expenseclaims', { title: 'Noida beat', date: todayIST(), km: 42, ratePerKm: 4, allowance: 250, other: 60 });
+  assert.equal(claim.amount, 478);
+  assert.ok((await f.ok('GET', 'moves')).items.some((m) => m.title.startsWith('Approve 1 travel claim')));
+  const outlet = await f.ok('POST', 'r/customers', { name: 'Sharma Stores' });
+  await f.ok('POST', 'r/audits', { customerId: outlet.id, date: todayIST(), shelfShare: 35, stockOk: true });
+});

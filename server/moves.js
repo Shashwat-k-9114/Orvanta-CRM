@@ -10,6 +10,7 @@ const FINISHED = ['done', 'cancelled', 'filed', 'shipped', 'paid', 'returned', '
 const rs = (v) => `₹${Math.round(v).toLocaleString('en-IN')}`;
 const plus = (days) => todayIST(new Date(Date.now() + days * 86400000));
 const daysSince = (date) => Math.max(0, Math.round((new Date(todayIST()) - new Date(String(date).slice(0, 10))) / 86400000));
+const label = (s) => String(s || '').replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const first = (name) => String(name || '').split(' ')[0] || 'there';
 
 const MSG = {
@@ -134,6 +135,28 @@ export async function buildMoves(db, { user, org }) {
   }
   const held = (await of('inspections')).filter((q) => q.result === 'hold');
   if (held.length) add({ key: `qchold:${today}`, kind: 'work', score: 80, title: `${held.length} lot${held.length > 1 ? 's' : ''} on quality hold`, why: held.slice(0, 3).map((q) => q.title).join(', '), hi: { title: `${held.length} लॉट गुणवत्ता जाँच में रुके`, why: held.slice(0, 3).map((q) => q.title).join(', ') }, to: '/app/r/inspections' });
+  // Startups: past-due and unhealthy accounts.
+  for (const s of await of('subscriptions')) {
+    const c = person(s.customerId);
+    if (s.status === 'past-due') dueMove(`sub:${s.id}`, c, Number(s.mrr) || 0, `${s.title} subscription`, `/app/r/subscriptions/${s.id}`, s.renewal ? daysSince(s.renewal) : 0, { customerId: s.customerId });
+    else if (s.health === 'red' && s.status === 'active') add({ key: `health:${s.id}`, kind: 'care', score: 72, amount: Number(s.mrr) || 0, title: `Save ${c?.name || s.title}`, why: 'Account health is red', hi: { title: `${c?.name || s.title} को बचाएँ`, why: 'खाते की हालत ख़राब है' }, to: `/app/r/subscriptions/${s.id}`, contact: contact(c, { customerId: s.customerId }), message: say('follow', c, { what: `how ${s.title} is working for you` }) });
+  }
+  // Travel: unconfirmed services close to the date, and passports that will not last the trip.
+  for (const b of await of('servicebookings')) {
+    if (b.status !== 'requested' || !b.serviceDate || b.serviceDate > plus(7) || b.serviceDate < today) continue;
+    add({ key: `svc:${b.id}`, kind: 'work', score: 89, title: `Confirm ${b.title}`, why: `${label(b.kind)} on ${b.serviceDate}, still not confirmed by the supplier`, hi: { title: `${b.title} पक्का करें`, why: `${b.serviceDate} को है, सप्लायर से पुष्टि नहीं` }, to: `/app/r/servicebookings/${b.id}` });
+  }
+  if (schema.customers.fields.some((f) => f.name === 'passportExpiry')) {
+    for (const o of await of('orders')) {
+      const c = person(o.customerId);
+      if (!c?.passportExpiry || !o.travelDate || o.travelDate < today || o.travelDate > plus(90) || o.status === 'cancelled') continue;
+      const limit = todayIST(new Date(Date.parse(`${o.travelDate}T12:00:00+05:30`) + 182 * 86400000));
+      if (c.passportExpiry < limit) add({ key: `passport:${o.id}`, kind: 'care', score: 87, title: `${c.name}'s passport may not be valid enough`, why: `Expires ${c.passportExpiry}; most countries want 6 months beyond ${o.travelDate}`, hi: { title: `${c.name} का पासपोर्ट जाँचें`, why: `${c.passportExpiry} को ख़त्म; यात्रा के बाद 6 महीने चाहिए` }, to: `/app/r/customers/${c.id}`, contact: contact(c, { customerId: c.id }), message: { en: `Hi ${first(c.name)}, ${org.name} here. Your passport expires on ${c.passportExpiry}; many countries need 6 months' validity after travel. Please check whether you need to renew before ${o.travelDate}.`, hi: `नमस्ते ${first(c.name)} जी, ${org.name} से। आपका पासपोर्ट ${c.passportExpiry} को ख़त्म हो रहा है; कई देशों में यात्रा के बाद 6 महीने की वैधता चाहिए। कृपया देख लें।` } });
+    }
+  }
+  // Field teams: claims waiting for a manager.
+  const claims = (await of('expenseclaims')).filter((c) => c.status === 'submitted');
+  if (claims.length && ['owner', 'manager'].includes(user.role)) add({ key: `claims:${today}`, kind: 'work', score: 60, amount: claims.reduce((s, c) => s + (Number(c.amount) || 0), 0), title: `Approve ${claims.length} travel claim${claims.length > 1 ? 's' : ''}`, why: 'Submitted by the field team', hi: { title: `${claims.length} यात्रा दावे मंज़ूर करें`, why: 'फ़ील्ड टीम ने भेजे हैं' }, to: '/app/r/expenseclaims' });
   for (const l of await of('labs')) {
     if (l.status !== 'reported') continue;
     const c = person(l.customerId);
