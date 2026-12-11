@@ -1,3 +1,4 @@
+import { connectorRoutes, whatsappOn, connectorsOf } from './connectors.js';
 import { BRAND } from '../shared/brand.js';
 import { buildSchema, can, validate, MANAGERS } from '../shared/schema.js';
 import { entitlement, PAID_PLANS, READ_ONLY_MESSAGE } from '../shared/pricing.js';
@@ -350,7 +351,7 @@ async function orgInfo(db, { user, org }, env) {
     payTo: { ...(await payTo(db)), razorpay: !!env && razorpayOn(env) },
     email: !!env && emailOn(env),
     storageUsedMb: env?.files ? Math.round((await env.files.used(org.id)) / 104857.6) / 10 : null,
-    org: { id: org.id, name: org.name, industry: org.industry, publicKey: org.public_key, isPlatform: !!org.is_platform, company: settings.company || {}, brand: e.features.includes('branding') ? settings.brand || {} : {}, planRequest: settings.planRequest || null, trialEnds: org.trial_ends, paidUntil: org.paid_until, modules: { stock: stockOn(org.industry, settings) } },
+    org: { id: org.id, name: org.name, industry: org.industry, publicKey: org.public_key, isPlatform: !!org.is_platform, company: settings.company || {}, brand: e.features.includes('branding') ? settings.brand || {} : {}, planRequest: settings.planRequest || null, trialEnds: org.trial_ends, paidUntil: org.paid_until, modules: { stock: stockOn(org.industry, settings) }, connected: { whatsapp: whatsappOn(org), indiamart: !!connectorsOf(org).indiamart?.key } },
     entitlement: e,
     pricing: { ...pricing, coupons: undefined },
   };
@@ -444,6 +445,7 @@ async function route(request, env) {
   if (a === 'files') return fileRoutes(request, env, current, b);
   if (a === 'users') return userRoutes(request, env, current, b);
   if (a === 'org') return orgRoutes(request, env, current, b);
+  if (a === 'connectors') return connectorRoutes(request, env, current, b, c);
   if (a === 'platform') return platformRoutes(request, env, current, b, c);
   if (a === 'audit' && method === 'GET') {
     if (!MANAGERS.includes(current.user.role)) fail(403, 'Not allowed');

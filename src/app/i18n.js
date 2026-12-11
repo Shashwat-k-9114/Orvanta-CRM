@@ -24,6 +24,8 @@ const HI = {
   Tasks: 'काम',
   Done: 'हो गया',
   Later: 'बाद में',
+  Send: 'भेजें',
+  'Sent on WhatsApp': 'WhatsApp पर भेज दिया',
   Call: 'कॉल',
   Open: 'खोलें',
   WhatsApp: 'WhatsApp',

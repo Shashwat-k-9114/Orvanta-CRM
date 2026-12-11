@@ -18,6 +18,19 @@ const adjustments = mod('adjustments', 'Stock counts', 'Stock count', ['note:t R
 const checkins = mod('checkins', 'Field visits log', 'Field visit', ['person:t Staff member', 'userId:u Account', 'customerId:>customers Visited', 'date:d', 'time', 'outcome', 'orderValue:m Order value', 'lat Latitude', 'lng Longitude', 'accuracy:n GPS accuracy (m)', 'note:ta'], { managed: true, icon: 'map' });
 const targets = mod('targets', 'Sales targets', 'Target', ['month:t* Month (YYYY-MM)', 'userId:u Staff member', 'amount:m* Order target', 'visits:n Visit target'], { icon: 'chart', write: 'ops' });
 
+const line = (cols) => items('items', 'Items', cols);
+/** Recurring billing: monthly retainers, AMCs, rentals. Invoices are raised automatically each morning. */
+export const contracts = mod('contracts', 'Recurring billing', 'Contract', ['title:t* Contract', 'customerId:>customers*', 'frequency:monthly|quarterly|half-yearly|yearly=monthly Billing every', 'nextInvoice:d* Next invoice on', 'ends:d Ends / renews on', 'status:active|paused|ended=active', 'payInDays:n=7 Payment due in (days)', 'gstRate:n=18 GST %', 'supplyType:intra|inter=intra Supply', line([['desc', 'Description'], ['hsn', 'HSN/SAC'], ['qty', 'Qty', 'number'], ['price', 'Rate', 'number']]), 'lastInvoiced:d Last invoiced'], { board: 'status', alert: 'ends', icon: 'rupee', write: 'acc', list: ['title', 'customerId', 'frequency', 'nextInvoice', 'status'] });
+const creditnotes = mod('creditnotes', 'Credit notes', 'Credit note', ['customerId:>customers*', 'invoiceId:>invoices* Against invoice', 'date:d*', 'reason:sales-return|rate-difference|discount|deficiency|other=sales-return', 'amount:m* Amount incl. GST', 'gstAmount:m GST in it', line([['desc', 'Item'], ['qty', 'Qty', 'number'], ['price', 'Rate', 'number']]), 'notes:ta'], { number: 'CN', icon: 'receipt', write: 'acc', group: 'Finance', doc: { title: 'Credit note', footer: 'This credit note reduces the invoice named above. Report it in GSTR-1 under credit/debit notes.' } });
+const challans = mod('challans', 'Delivery challans', 'Delivery challan', ['customerId:>customers*', 'orderId:>orders', 'date:d*', 'purpose:supply|job-work|approval|sale-return|other=supply', 'vehicle Vehicle number', 'transporter', 'status:dispatched|delivered|returned=dispatched', line([['desc', 'Item'], ['hsn', 'HSN'], ['qty', 'Qty', 'number'], ['unit', 'Unit']]), 'notes:ta'], { number: 'DC', board: 'status', icon: 'truck', write: 'ops', group: 'Operations', doc: { title: 'Delivery challan', footer: 'Goods received in good condition.', sign: 'Receiver\'s signature and stamp' } });
+
+/* ---------- healthcare ---------- */
+const medicines = items('medicines', 'Medicines', [['medicine', 'Medicine'], ['dose', 'Dose'], ['frequency', 'When (e.g. 1-0-1)'], ['days', 'Days', 'number'], ['instructions', 'Instructions']]);
+const vitals = ['bp BP (mm Hg)', 'pulse:n Pulse (/min)', 'temp:n Temperature (°F)', 'weight:n Weight (kg)', 'height:n Height (cm)', 'spo2:n SpO₂ %', 'sugar:n Blood sugar (mg/dL)'];
+const labs = mod('labs', 'Lab tests', 'Lab order', ['customerId:>customers* Patient', 'date:d*', 'referredBy Referred by', 'status:ordered|sample-collected|processing|reported|delivered=ordered', items('tests', 'Tests and results', [['test', 'Test'], ['result', 'Result'], ['unit', 'Unit'], ['range', 'Normal range'], ['flag', 'High / low']]), 'amount:m Charges', 'remarks:ta', 'reportedOn:d Reported on'], { number: 'LB', board: 'status', icon: 'file', doc: { title: 'Lab report', show: ['date', 'referredBy', 'reportedOn', 'remarks'], sign: 'Pathologist' } });
+const vaccines = mod('vaccinations', 'Vaccinations', 'Vaccination', ['customerId:>customers* Patient', 'vaccine:t*', 'dose Dose (e.g. 1 of 3)', 'due:d* Due on', 'given:d Given on', 'batchNo Batch', 'status:due|given|skipped=due'], { alert: 'due', board: 'status', icon: 'check', list: ['vaccine', 'customerId', 'due', 'status'] });
+const consents = mod('consents', 'Consent forms', 'Consent', ['customerId:>customers* Patient', 'procedure:t*', 'date:d*', 'risks:ta Risks explained', 'witness', 'signedBy Signed by (patient / guardian)'], { icon: 'quote', doc: { title: 'Informed consent', footer: 'I have been told about this procedure, its risks and other choices, in a language I understand. My questions were answered and I agree to it.', sign: 'Patient / guardian signature · Doctor signature' } });
+
 const school = [
   mod('staff', 'Teachers & staff', 'Staff member', ['name:t*', 'role:teacher|admin|support|driver=teacher', 'subject', 'phone:p', 'email:e', 'joined:d', 'salary:m Monthly salary'], { icon: 'users', write: 'ops' }),
   mod('timetable', 'Timetable', 'Period', ['subject:t*', 'batch:t* Class / batch', 'teacher:t*', 'weekday:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday=Monday', 'start:tm*', 'end:tm*', 'room'], { clash: { by: 'teacher', date: 'weekday', start: 'start', end: 'end', weekly: true }, board: 'weekday', icon: 'calendar' }),
@@ -30,10 +43,10 @@ const school = [
 
 const STOCK = ['counter', 'stock'];
 export const SPECIALIST = {
-  general: { apps: ['counter'] },
+  general: { apps: ['counter'], modules: [contracts, creditnotes, challans] },
   retail: { apps: STOCK, modules: [batches, purchases] },
   restaurant: { apps: ['kitchen', ...STOCK], modules: [tables, tabs, purchases] },
-  clinic: { apps: STOCK, modules: [batches, purchases] },
+  clinic: { apps: [...STOCK, 'queue'], modules: [batches, purchases, labs, vaccines, consents], extend: { visits: [...vitals, medicines, 'tests:l Tests advised', 'advice:ta Advice'], appointments: ['token:n Token', 'mode:in-person|video=in-person Consultation', 'videoLink Video link', 'fee:m Consultation fee', 'walkIn:b Walk-in', 'arrivedAt Arrived at'], customers: ['abha ABHA number', 'conditions:l Long-term conditions'], orders: ['sessions:n Sessions in plan', 'used:n Sessions used'] } },
   hospital: { apps: STOCK, modules: [beds, batches, purchases], extend: { admissions: ['bedId:>beds Bed (from bed list)', charges] } },
   hotel: { modules: [rooms], extend: { stays: ['roomId:>rooms Room (from room list)', charges] } },
   msme: { apps: STOCK, modules: [batches, purchases] },
@@ -95,6 +108,7 @@ export const APPS = {
   kitchen: { label: 'Tables & kitchen', icon: 'case', roles: ['owner', 'manager', 'sales', 'operations'], pitch: 'Take table orders, send them to the kitchen screen and bill the table.' },
   stock: { label: 'Receive stock', icon: 'truck', roles: ['owner', 'manager', 'operations'], pitch: 'Record goods received with batch numbers and expiry; the oldest unexpired batch is sold first.' },
   production: { label: 'Production', icon: 'gear', roles: ['owner', 'manager', 'operations'], pitch: 'Bills of materials, shortage checks and automatic material consumption when you record output.' },
+  queue: { label: 'Patient queue', icon: 'users', roles: ['owner', 'manager', 'sales', 'operations'], pitch: 'Walk-ins and booked patients in one queue with tokens: call next, see who is waiting and for how long.' },
   classes: { label: 'Class register', icon: 'users', roles: ['owner', 'manager', 'sales', 'operations', 'accounts'], pitch: 'Every class at a glance: students, fees due, attendance and marks, then each student in one row.' },
   fees: { label: 'Collect fees', icon: 'rupee', roles: ['owner', 'manager', 'sales', 'accounts'], pitch: 'Raise fees for every student or member at once, collect and print receipts.' },
 };

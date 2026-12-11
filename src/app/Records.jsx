@@ -7,7 +7,7 @@ import { api, useAdmin, useLoad, label, day, inr, today, recordTitle, toCsv, dow
 import { I, Sheet, State, Badge, Field, ContactActions } from './ui';
 import { compressImage } from './compress';
 import { FOLIOS } from '../../shared/specialist.js';
-import { Receipt, Prescription, PayPicker } from './Specialist';
+import { Receipt, Prescription, PayPicker, RecordDoc } from './Specialist';
 
 const fieldOf = (type, name) => RESOURCES[type].fields.find((f) => f.name === name);
 
@@ -394,6 +394,7 @@ function Detail({ type, id, def }) {
             {type === 'sales' && form.status === 'due' && ['cash', 'upi', 'card'].map((m) => <button key={m} className="b" disabled={busy} onClick={() => run(async () => { await api('x/sale-collect', { method: 'POST', body: { id, mode: m } }); reload(); toast('Payment recorded'); })}>Paid by {m === 'upi' ? 'UPI' : m}</button>)}
             {type === 'sales' && form.status !== 'cancelled' && MANAGERS.includes(user.role) && <button className="b ghost danger" disabled={busy} onClick={() => { const reason = window.prompt('Why is this bill being cancelled? Stock and money will be reversed.'); if (reason) run(async () => { await api('x/sale-void', { method: 'POST', body: { id, reason } }); reload(); toast('Bill cancelled'); }); }}>Cancel bill</button>}
             {type === 'visits' && <button className="b primary" onClick={() => setPrinting(true)}>Print prescription</button>}
+            {def.doc && type !== 'visits' && <button className="b" onClick={() => setPrinting(true)}>Print {(def.doc.title || def.one).toLowerCase()}</button>}
             {def.upload && <a className="b primary" href={`/api/files/${id}`}>Download {form.fileName}</a>}
           </div>
         </div>
@@ -436,6 +437,7 @@ function Detail({ type, id, def }) {
       )}
       {printing && type === 'sales' && <Receipt sale={form} onClose={() => setPrinting(false)} />}
       {printing && type === 'visits' && <Prescription visit={form} onClose={() => setPrinting(false)} />}
+      {printing && def.doc && !['sales', 'visits'].includes(type) && <RecordDoc type={type} record={form} onClose={() => setPrinting(false)} />}
     </>
   );
 }

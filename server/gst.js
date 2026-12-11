@@ -86,7 +86,25 @@ export async function gstr1(api, month) {
     }
   }
 
+  // Credit notes: to registered buyers in CDNR; to consumers they reduce the B2CS total.
+  const cdnr = [];
+  if (api.schema.creditnotes) {
+    const invoices = Object.fromEntries((await api.list('invoices')).map((i) => [i.id, i]));
+    for (const n of await api.list('creditnotes')) {
+      if (!inMonth(n.date)) continue;
+      const inv = invoices[n.invoiceId];
+      const rate = Number(inv?.gstRate) || 0;
+      const amount = Number(n.amount) || 0;
+      const taxable = round2(Number(n.gstAmount) > 0 ? amount - Number(n.gstAmount) : (amount * 100) / (100 + rate));
+      const c = customers[n.customerId];
+      const state = customerState(c) || home;
+      if (c?.gstin) cdnr.push([cleanId(c.gstin), c.name, n.number, gstDate(n.date), 'C', pos(state), 'N', 'Regular B2B', amount, '', rate, taxable, 0]);
+      else addB2cs(state, rate, -taxable);
+    }
+  }
+
   const files = {
+    'cdnr.csv': csv(['GSTIN/UIN of Recipient', 'Receiver Name', 'Note Number', 'Note Date', 'Note Type', 'Place Of Supply', 'Reverse Charge', 'Note Supply Type', 'Note Value', 'Applicable % of Tax Rate', 'Rate', 'Taxable Value', 'Cess Amount'], cdnr),
     'b2b.csv': csv(['GSTIN/UIN of Recipient', 'Receiver Name', 'Invoice Number', 'Invoice date', 'Invoice Value', 'Place Of Supply', 'Reverse Charge', 'Applicable % of Tax Rate', 'Invoice Type', 'E-Commerce GSTIN', 'Rate', 'Taxable Value', 'Cess Amount'], b2b),
     'b2cl.csv': csv(['Invoice Number', 'Invoice date', 'Invoice Value', 'Place Of Supply', 'Applicable % of Tax Rate', 'Rate', 'Taxable Value', 'Cess Amount', 'E-Commerce GSTIN'], b2cl),
     'b2cs.csv': csv(['Type', 'Place Of Supply', 'Applicable % of Tax Rate', 'Rate', 'Taxable Value', 'Cess Amount', 'E-Commerce GSTIN'], [...b2cs].map(([k, v]) => { const [st, rate] = k.split('|'); return ['OE', pos(st), '', Number(rate), v, 0, '']; })),
@@ -100,6 +118,7 @@ export async function gstr1(api, month) {
     summary: {
       b2b: { count: b2b.length, taxable: sum(b2b, 11) },
       b2cl: { count: b2cl.length, taxable: sum(b2cl, 6) },
+      cdnr: { count: cdnr.length, taxable: sum(cdnr, 11) },
       b2cs: { count: b2cs.size, taxable: round2([...b2cs.values()].reduce((s, v) => s + v, 0)) },
       tax: { igst: round2(allHsn.reduce((s, h) => s + h.igst, 0)), cgst: round2(allHsn.reduce((s, h) => s + h.cgst, 0)), sgst: round2(allHsn.reduce((s, h) => s + h.sgst, 0)) },
       missingHsn: allHsn.filter((h) => !h.code).length,

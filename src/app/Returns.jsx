@@ -60,6 +60,7 @@ export default function Returns() {
                 <div><dt>B2B (to registered buyers)</dt><dd>{data.summary.b2b.count} · {inr(data.summary.b2b.taxable)}</dd></div>
                 <div><dt>B2CL (large inter-state, unregistered)</dt><dd>{data.summary.b2cl.count} · {inr(data.summary.b2cl.taxable)}</dd></div>
                 <div><dt>B2CS (other consumer sales)</dt><dd>{inr(data.summary.b2cs.taxable)}</dd></div>
+                {data.summary.cdnr && <div><dt>Credit notes to registered buyers (CDNR)</dt><dd>{data.summary.cdnr.count} · −{inr(data.summary.cdnr.taxable)}</dd></div>}
                 <div><dt>IGST</dt><dd>{inr(data.summary.tax.igst)}</dd></div>
                 <div><dt>CGST</dt><dd>{inr(data.summary.tax.cgst)}</dd></div>
                 <div><dt>SGST</dt><dd>{inr(data.summary.tax.sgst)}</dd></div>

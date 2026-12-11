@@ -10,7 +10,7 @@ import { I, Sheet, State, Badge } from './ui';
 import UpiQr from '../UpiQr';
 import { BRAND } from '../../shared/brand.js';
 import { CameraScanner, useHardwareScanner, findByCode } from './Barcode';
-import { Inventory, Field, Attendance, Exams, ClassRegister } from './Operations';
+import { Inventory, Field, Attendance, Exams, ClassRegister, Queue } from './Operations';
 
 const MODES = ['cash', 'upi', 'card', 'bank-transfer', 'credit'];
 export const useItems = (type) => {
@@ -75,6 +75,8 @@ export function Receipt({ sale, onClose }) {
   );
 }
 
+const vitalsOf = (v) => [v.bp && `BP ${v.bp}`, v.pulse && `Pulse ${v.pulse}`, v.temp && `Temp ${v.temp}°F`, v.spo2 && `SpO₂ ${v.spo2}%`, v.weight && `Wt ${v.weight} kg`, v.height && `Ht ${v.height} cm`, v.sugar && `Sugar ${v.sugar} mg/dL`].filter(Boolean).join(' · ');
+
 export function Prescription({ visit, onClose }) {
   const patient = useLoad(`r/customers/${visit.customerId}`).data;
   return (
@@ -82,9 +84,71 @@ export function Prescription({ visit, onClose }) {
       <Letterhead />
       <p><b>{patient?.name}</b>{patient?.gender ? ` · ${label(patient.gender)}` : ''}{patient?.dob ? ` · born ${day(patient.dob)}` : ''}<br />{day(visit.date)}{visit.doctor ? ` · ${visit.doctor}` : ''}</p>
       {patient?.allergies && <p><b>Allergies:</b> {patient.allergies}</p>}
-      {[['Complaint', visit.complaint], ['Diagnosis', visit.diagnosis], ['Prescription', visit.prescription]].filter(([, v]) => v).map(([k, v]) => <section key={k}><h3>{k}</h3><p className="pre">{v}</p></section>)}
+      {vitalsOf(visit) && <p><b>Vitals:</b> {vitalsOf(visit)}</p>}
+      {[['Complaint', visit.complaint], ['Diagnosis', visit.diagnosis]].filter(([, v]) => v).map(([k, v]) => <section key={k}><h3>{k}</h3><p className="pre">{v}</p></section>)}
+      {visit.medicines?.length > 0 && (
+        <section>
+          <h3>℞</h3>
+          <table><thead><tr><th>Medicine</th><th>Dose</th><th>When</th><th>Days</th><th>Instructions</th></tr></thead>
+            <tbody>{visit.medicines.map((m, i) => <tr key={i}><td>{m.medicine}</td><td>{m.dose}</td><td>{m.frequency}</td><td>{m.days}</td><td>{m.instructions}</td></tr>)}</tbody></table>
+        </section>
+      )}
+      {visit.prescription && <section><h3>{visit.medicines?.length ? 'Notes' : 'Prescription'}</h3><p className="pre">{visit.prescription}</p></section>}
+      {visit.tests?.length > 0 && <p><b>Tests advised:</b> {visit.tests.join(', ')}</p>}
+      {visit.advice && <section><h3>Advice</h3><p className="pre">{visit.advice}</p></section>}
       {visit.followUp && <p>Follow-up on {day(visit.followUp)}</p>}
       <p className="sign">Signature</p>
+    </Printable>
+  );
+}
+
+function RefName({ to, id }) {
+  const { data } = useLoad(id && RESOURCES[to] ? `r/${to}/${id}` : null);
+  return data ? recordTitle(to, data) : '';
+}
+
+const shown = (f, v) => {
+  if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return null;
+  if (f.type === 'money') return inr(v);
+  if (f.type === 'date') return day(v);
+  if (f.type === 'boolean') return v ? 'Yes' : 'No';
+  if (f.type === 'select') return label(v);
+  if (f.type === 'lines') return v.join(', ');
+  return String(v);
+};
+
+/**
+ * Any record printed as a document on the letterhead: a lab report, job card, gate pass, receipt.
+ * The module says which fields to show (doc.show), which item tables (all of them by default), and a closing line.
+ */
+export function RecordDoc({ type, record, onClose }) {
+  const def = RESOURCES[type];
+  const doc = def.doc || {};
+  const person = def.fields.find((f) => f.type === 'ref' && f.to === 'customers');
+  const pick = doc.show ? doc.show.map((n) => def.fields.find((f) => f.name === n)).filter(Boolean) : def.fields.filter((f) => f.type !== 'items' && f.name !== 'number' && f !== person);
+  const tables = def.fields.filter((f) => f.type === 'items' && (!doc.items || doc.items.includes(f.name)) && record[f.name]?.length);
+  return (
+    <Printable title={doc.title || def.one} onClose={onClose}>
+      <Letterhead />
+      <p><b>{doc.title || def.one}</b>{record.number ? ` ${record.number}` : ''}{person && record[person.name] ? <> · <RefName to="customers" id={record[person.name]} /></> : null}</p>
+      <table className="doc-fields"><tbody>
+        {pick.map((f) => {
+          const v = f.type === 'ref' ? (record[f.name] ? <RefName to={f.to} id={record[f.name]} /> : null) : shown(f, record[f.name]);
+          return v ? <tr key={f.name}><th>{f.label}</th><td className={f.type === 'textarea' ? 'pre' : undefined}>{v}</td></tr> : null;
+        })}
+      </tbody></table>
+      {tables.map((t) => (
+        <section key={t.name}>
+          <h3>{t.label}</h3>
+          <table>
+            <thead><tr>{t.columns.filter((c) => !c.internal).map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
+            <tbody>{record[t.name].map((row, i) => <tr key={i}>{t.columns.filter((c) => !c.internal).map((c) => <td key={c.key}>{c.type === 'checkbox' ? (row[c.key] ? '✓' : '') : String(row[c.key] ?? '')}</td>)}</tr>)}</tbody>
+          </table>
+        </section>
+      ))}
+      {doc.footer && <p className="pre">{doc.footer}</p>}
+      {doc.sign !== false && <p className="sign">{doc.sign || 'Signature'}</p>}
+      <p className="muted">Made with {BRAND.name}</p>
     </Printable>
   );
 }
@@ -636,7 +700,7 @@ export function Import() {
   );
 }
 
-const screens = () => ({ counter: Counter, kitchen: Kitchen, stock: Stock, production: Production, fees: Fees, inventory: Inventory, field: Field, attendance: Attendance, exams: Exams, classes: ClassRegister });
+const screens = () => ({ counter: Counter, kitchen: Kitchen, stock: Stock, production: Production, fees: Fees, inventory: Inventory, field: Field, attendance: Attendance, exams: Exams, classes: ClassRegister, queue: Queue });
 
 export default function SpecialistScreen() {
   const { app } = useParams();

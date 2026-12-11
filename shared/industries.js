@@ -27,7 +27,7 @@ const LIST = [
       stages: ['new', 'contacted', 'appointment-booked', 'visited', 'converted', 'lost'], tax: 0,
       extend: { customers: ['gender:female|male|other', 'bloodGroup:A+|A-|B+|B-|AB+|AB-|O+|O- Blood group', 'allergies:ta', 'emergencyContact:p Emergency contact'] },
       modules: [
-        mod('appointments', 'Appointments', 'Appointment', ['customerId:>customers* Patient', 'doctor:t*', 'date:d*', 'start:tm*', 'end:tm*', 'status:booked|arrived|done|no-show|cancelled=booked', 'reason', 'notes:ta'], { clash: { by: 'doctor', date: 'date', start: 'start', end: 'end' }, board: 'status' }),
+        mod('appointments', 'Appointments', 'Appointment', ['customerId:>customers* Patient', 'doctor:t*', 'date:d*', 'start:tm*', 'end:tm*', 'status:booked|arrived|in-consult|done|no-show|cancelled=booked', 'reason', 'notes:ta'], { clash: { by: 'doctor', date: 'date', start: 'start', end: 'end' }, board: 'status' }),
         mod('visits', 'Visit notes', 'Visit note', ['customerId:>customers* Patient', 'date:d*', 'doctor', 'complaint:ta', 'diagnosis:ta', 'prescription:ta', 'followUp:d Follow-up date'], { alert: 'followUp', icon: 'file' }),
       ],
     }),

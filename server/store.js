@@ -48,12 +48,12 @@ export function store(db, org) {
   /** Refuses double bookings of the same doctor, table, room, stylist or trainer. */
   async function checkClash(type, data, selfId) {
     const rule = schema[type].clash;
-    if (!rule || ['cancelled', 'no-show'].includes(data.status)) return;
+    if (!rule || ['cancelled', 'no-show'].includes(data.status) || data.walkIn) return;
     const key = String(data[rule.by] || '').trim().toLowerCase();
     if (rule.endDate && data[rule.endDate] <= data[rule.date]) fail(400, 'The end date must be after the start date');
     if (rule.start && minutes(data[rule.end]) <= minutes(data[rule.start])) fail(400, 'The end time must be after the start time');
     for (const other of await list(type)) {
-      if (other.id === selfId || ['cancelled', 'no-show'].includes(other.status) || String(other[rule.by] || '').trim().toLowerCase() !== key) continue;
+      if (other.id === selfId || other.walkIn || ['cancelled', 'no-show'].includes(other.status) || String(other[rule.by] || '').trim().toLowerCase() !== key) continue;
       const overlap = rule.endDate
         ? data[rule.date] < other[rule.endDate] && other[rule.date] < data[rule.endDate]
         : data[rule.date] === other[rule.date] && minutes(data[rule.start]) < minutes(other[rule.end]) && minutes(other[rule.start]) < minutes(data[rule.end]);

@@ -269,6 +269,9 @@ progress { width: 100%; accent-color: var(--green); }
 .print-sheet th, .print-sheet td { text-align: right; padding: 3px; border-bottom: 1px solid #ddd; }
 .print-sheet th:first-child, .print-sheet td:first-child { text-align: left; }
 .print-sheet .r { text-align: right; }
+.print-sheet .doc-fields th, .print-sheet .doc-fields td { text-align: left; vertical-align: top; }
+.print-sheet .doc-fields th { width: 32%; color: #444; font-weight: 600; }
+.print-sheet h3 { font-size: 14px; margin: 12px 0 4px; }
 .print-sheet .total { font-size: 17px; font-weight: 800; }
 .print-sheet .pre { white-space: pre-wrap; }
 .print-sheet .sign { margin-top: 60px; text-align: right; }
@@ -314,3 +317,7 @@ dl.quote .grand dt { color: inherit; }
 .plan-banner { margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; background: #fff7e0; border: 1px solid #f2c230; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
 .plan-banner.stop { background: #fdecee; border-color: #c8102e; }
 pre.codes { background: #f6f7f4; padding: 10px 14px; border-radius: 8px; font: 15px/1.7 'Geist Mono', monospace; letter-spacing: .08em; }
+.queue-row { display: grid; grid-template-columns: 72px 1fr auto; align-items: center; gap: 12px; }
+.queue-row .token { font-size: 20px; font-variant-numeric: tabular-nums; color: var(--green-ink, #14301f); }
+.inline-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.inline-form h2 { width: 100%; margin: 0; }

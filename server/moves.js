@@ -90,7 +90,7 @@ export async function buildMoves(db, { user, org }) {
     for (const r of await of(type)) {
       const date = r[field];
       const horizon = def.clash ? plus(1) : plus(7);
-      if (!date || date > horizon || date < (def.clash ? today : plus(-30)) || FINISHED.includes(r.status) || r.status === 'no-show') continue;
+      if (!date || date > horizon || date < (def.clash ? today : plus(-30)) || FINISHED.includes(r.status) || ['no-show', 'arrived', 'in-consult', 'seated', 'in-house'].includes(r.status) || r.walkIn) continue;
       const c = person(r.customerId);
       const name = def.fields[0].type !== 'ref' && r[def.title] ? r[def.title] : c?.name || def.one;
       const what = def.clash ? `your ${def.one.toLowerCase()}` : def.fields.find((f) => f.name === field).label.toLowerCase();
@@ -104,6 +104,11 @@ export async function buildMoves(db, { user, org }) {
     }
   }
 
+  for (const l of await of('labs')) {
+    if (l.status !== 'reported') continue;
+    const c = person(l.customerId);
+    add({ key: `lab:${l.id}`, kind: 'care', score: 78, title: `Send report to ${c?.name || 'the patient'}`, why: `${l.number || 'Lab order'} is ready`, hi: { title: `${c?.name || 'मरीज़'} को रिपोर्ट भेजें`, why: `${l.number || 'लैब जाँच'} तैयार है` }, to: `/app/r/labs/${l.id}`, contact: contact(c, { customerId: l.customerId }), message: c ? { en: `Hi ${first(c.name)}, your lab report from ${org.name} is ready. You can collect it or we can send it here.`, hi: `नमस्ते ${first(c.name)} जी, ${org.name} से आपकी लैब रिपोर्ट तैयार है। आप ले जा सकते हैं या हम यहीं भेज दें।` } : null });
+  }
   const low = (await of('products')).filter((p) => p.reorderLevel > 0 && (Number(p.stock) || 0) <= p.reorderLevel);
   if (low.length) add({ key: `low:${today}`, kind: 'stock', score: 85, title: `Reorder ${low.length} item${low.length > 1 ? 's' : ''}`, why: low.slice(0, 3).map((p) => p.name).join(', '), hi: { title: `${low.length} सामान दोबारा मँगाएँ`, why: low.slice(0, 3).map((p) => p.name).join(', ') }, to: '/app/x/inventory' });
   const expiring = (await of('batches')).filter((b) => b.qty > 0 && b.expiry && b.expiry <= plus(30));

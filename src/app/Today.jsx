@@ -25,6 +25,7 @@ function MoveCard({ move, lang, t, onAct }) {
   const [drag, setDrag] = useState(0);
   const [gone, setGone] = useState('');
   const start = useRef(null);
+  const { org, toast } = useAdmin();
   const phone = phoneDigits(move.contact?.phone);
   const message = move.message?.[lang] || '';
   const title = (lang === 'hi' && move.hi?.title) || move.title;
@@ -59,7 +60,8 @@ function MoveCard({ move, lang, t, onAct }) {
         </div>
         {move.amount > 0 && <strong className="move-amount">{inr(move.amount)}</strong>}
         <div className="move-actions">
-          {phone && message && <a className="mv wa" href={`https://wa.me/${phone}?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer" onClick={() => log('whatsapp')}><I n="wa" /> {t('WhatsApp')}</a>}
+          {phone && message && org.connected?.whatsapp && <button className="mv wa" onClick={() => api('connectors/whatsapp/send', { method: 'POST', body: { to: phone, text: message, ...move.contact.links } }).then(() => { toast(t('Sent on WhatsApp')); act('done'); }).catch((e) => toast(e.message, true))}><I n="wa" /> {t('Send')}</button>}
+          {phone && message && !org.connected?.whatsapp && <a className="mv wa" href={`https://wa.me/${phone}?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer" onClick={() => log('whatsapp')}><I n="wa" /> {t('WhatsApp')}</a>}
           {phone && <a className="mv" href={`tel:+${phone}`} onClick={() => log('call')} aria-label={`Call ${move.contact.name}`}><I n="phone" /> {t('Call')}</a>}
           {!phone && <Link className="mv wa" to={move.to}>{t('Open')}</Link>}
           <button className="mv" onClick={() => act('done')}><I n="check" /> {t('Done')}</button>

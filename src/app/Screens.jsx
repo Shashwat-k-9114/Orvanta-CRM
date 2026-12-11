@@ -1,5 +1,5 @@
 // Dashboard, team, settings, plan & billing, and our own platform console.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ROLES, MANAGERS } from '../../shared/schema.js';
 import { INDUSTRIES } from '../../shared/industries.js';
@@ -151,6 +151,53 @@ export function Team() {
 
 const COMPANY = [['legalName', 'Legal name'], ['gstin', 'GSTIN'], ['pan', 'PAN'], ['state', 'State (for GST)'], ['address', 'Address'], ['phone', 'Phone'], ['email', 'Email'], ['upiId', 'UPI ID'], ['bankDetails', 'Bank details']];
 
+/** WhatsApp Business and IndiaMART, each switched on with the business's own keys. */
+function Connections() {
+  const { user, toast, refresh } = useAdmin();
+  const { data, reload } = useLoad('connectors');
+  const [wa, setWa] = useState(null);
+  const [im, setIm] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (data) setWa(data.whatsapp); }, [data]);
+  if (!data || !wa) return null;
+  const owner = user.role === 'owner';
+  const save = async (body, done) => {
+    setBusy(true);
+    try { await api('connectors', { method: 'PUT', body }); toast(done); reload(); refresh(); setIm(''); } catch (e) { toast(e.message, true); }
+    setBusy(false);
+  };
+  const pull = async () => {
+    setBusy(true);
+    try { const r = await api('connectors/indiamart/pull', { method: 'POST' }); toast(r.added ? `${r.added} new IndiaMART leads added` : 'No new IndiaMART leads in the last 7 days'); reload(); } catch (e) { toast(e.message, true); }
+    setBusy(false);
+  };
+  return (
+    <section className="card">
+      <h2>Connections</h2>
+      <form onSubmit={(e) => { e.preventDefault(); save({ whatsapp: wa }, 'WhatsApp settings saved'); }}>
+        <h3>WhatsApp Business {data.whatsapp.connected ? <Badge v="connected" /> : null}</h3>
+        <p className="muted">Send messages from your own WhatsApp Business number instead of opening WhatsApp each time, and send appointment reminders automatically the day before. You need a Meta WhatsApp Business account and an approved message template with one variable, {'{{1}}'}, for the whole message.</p>
+        <label>Phone number ID<input inputMode="numeric" disabled={!owner} value={wa.phoneNumberId} onChange={(e) => setWa({ ...wa, phoneNumberId: e.target.value })} /></label>
+        <label>Permanent access token<input type="password" autoComplete="off" disabled={!owner} placeholder={data.whatsapp.token || ''} value={wa.token?.startsWith('••') ? '' : wa.token || ''} onChange={(e) => setWa({ ...wa, token: e.target.value })} /></label>
+        <label>Template name<input disabled={!owner} placeholder="e.g. orvanta_message" value={wa.template} onChange={(e) => setWa({ ...wa, template: e.target.value })} /></label>
+        <label>Template language<select disabled={!owner} value={wa.language} onChange={(e) => setWa({ ...wa, language: e.target.value })}><option value="en">English</option><option value="en_US">English (US)</option><option value="hi">Hindi</option></select></label>
+        <label className="check"><input type="checkbox" disabled={!owner} checked={wa.autoRemind} onChange={(e) => setWa({ ...wa, autoRemind: e.target.checked })} /> Send reminders for tomorrow's appointments and bookings every morning</label>
+        {owner && <div className="row-actions"><button className="b primary" disabled={busy}>Save</button>{data.whatsapp.connected && <button type="button" className="b ghost danger" disabled={busy} onClick={() => save({ whatsapp: { disconnect: true } }, 'WhatsApp disconnected')}>Disconnect</button>}</div>}
+      </form>
+      <form onSubmit={(e) => { e.preventDefault(); save({ indiamart: { key: im } }, 'IndiaMART connected'); }}>
+        <h3>IndiaMART leads {data.indiamart.connected ? <Badge v="connected" /> : null}</h3>
+        <p className="muted">Every IndiaMART enquiry arrives as a hot lead, checked each morning. Generate a Pull API key in IndiaMART Lead Manager → Import/Export Leads → Pull API (paid IndiaMART plans). The key expires if unused for 7 days.</p>
+        {owner && <label>Pull API key<input type="password" autoComplete="off" placeholder={data.indiamart.key || ''} value={im} onChange={(e) => setIm(e.target.value)} /></label>}
+        <div className="row-actions">
+          {owner && <button className="b primary" disabled={busy || !im}>Save key</button>}
+          {data.indiamart.connected && <button type="button" className="b" disabled={busy} onClick={pull}>Fetch last 7 days now</button>}
+          {owner && data.indiamart.connected && <button type="button" className="b ghost danger" disabled={busy} onClick={() => save({ indiamart: { disconnect: true } }, 'IndiaMART disconnected')}>Disconnect</button>}
+        </div>
+      </form>
+    </section>
+  );
+}
+
 /** Authenticator-app codes on sign-in, with recovery codes shown once. */
 function TwoFactor() {
   const { user, toast, refresh } = useAdmin();
@@ -246,6 +293,7 @@ export function Settings({ onSignOut }) {
               ) : <p className="muted">Your own logo and colour are part of the Business plan. <Link to="/app/billing">See plans</Link></p>}
             </form>
           )}
+          {MANAGERS.includes(user.role) && <Connections />}
           <TwoFactor />
           <form className="card" onSubmit={submit(() => { send('auth/password', pass, 'Password changed'); setPass({ current: '', next: '' }); })}>
             <h2>My password</h2>

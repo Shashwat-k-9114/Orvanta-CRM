@@ -4,6 +4,7 @@ import { todayIST } from '../shared/money.js';
 import { quotePrice, entitlement, PAID_PLANS } from '../shared/pricing.js';
 import { json, fail, now, readJson, randomToken, sha256, hashPassword, rateLimit } from './util.js';
 import { audit, loadPricing } from './store.js';
+import { dailyConnectors } from './connectors.js';
 
 const http = (env) => env.fetch || fetch;
 const hexOf = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -142,13 +143,18 @@ export async function dailyJob(request, env, buildMoves) {
   // Move a batch of older files from the database into R2 (no-op until R2 is configured).
   let storage = null;
   try { storage = await env.files?.moveToR2?.(200); } catch (e) { console.error('[cron] R2 move failed', e.message); }
-  if (!emailOn(env)) return json({ skipped: 'email not configured', storage });
   const db = env.db;
   const pricing = await loadPricing(db);
   const today = todayIST();
   const inDays = (n) => todayIST(new Date(Date.now() + n * 86400000));
   let sent = 0;
+  const work = { invoices: 0, leads: 0, reminders: 0 };
   for (const org of await db.all('SELECT * FROM orgs WHERE is_platform = 0 AND suspended = 0')) {
+    if (!entitlement(org, pricing, today).readOnly) {
+      const done = await dailyConnectors(env, db, org);
+      for (const k of Object.keys(work)) work[k] += done[k];
+    }
+    if (!emailOn(env)) continue;
     const owner = await db.one("SELECT * FROM users WHERE org_id = ? AND role = 'owner' AND active = 1 ORDER BY created_at LIMIT 1", org.id);
     if (!owner) continue;
     const e = entitlement(org, pricing, today);
@@ -164,5 +170,5 @@ export async function dailyJob(request, env, buildMoves) {
         text: `Good morning ${owner.name.split(' ')[0]},\n\n${lines}\n\nOpen Today to send the messages: ${site(env)}/app\n\nOrvanta` }) ? 1 : 0;
     }
   }
-  return json({ ok: true, sent, storage });
+  return json({ ok: true, sent, storage, ...work, ...(emailOn(env) ? {} : { email: 'not configured' }) });
 }

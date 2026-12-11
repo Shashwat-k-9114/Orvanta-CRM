@@ -150,7 +150,8 @@ export function buildSchema(industry, { stock } = {}) {
     out[m.key] = {
       label: m.label, one: m.one, icon: m.icon || 'calendar', read: GROUPS.all, write: GROUPS[m.write || 'front'], fields,
       title: fields[0].name, list: fields.filter((f) => f.type !== 'items').slice(0, 5).map((f) => f.name), group: m.group || 'Industry',
-      board: m.board, clash: m.clash, alert: m.alert, managed: m.managed, number: m.number,
+      board: m.board, clash: m.clash, alert: m.alert, managed: m.managed, number: m.number, doc: m.doc,
+      ...(m.list && { list: m.list }),
     };
   }
   for (const [key, extra] of Object.entries(pack.extend)) out[key]?.fields.push(...extra.map(toField));

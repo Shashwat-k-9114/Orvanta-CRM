@@ -430,3 +430,83 @@ export function ClassRegister() {
     </>
   );
 }
+
+/* ---------- patient queue ---------- */
+
+const nowTime = () => new Date().toTimeString().slice(0, 5);
+const later = (t, mins) => { const [h, m] = t.split(':').map(Number); const x = Math.min(23 * 60 + 59, h * 60 + m + mins); return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`; };
+const waited = (r) => (r.arrivedAt ? Math.max(0, Math.round((Date.now() - Date.parse(r.arrivedAt)) / 60000)) : null);
+
+/** Today's patients in token order: walk-ins and booked patients together, with who is waiting and for how long. */
+export function Queue() {
+  const { toast } = useAdmin();
+  const appts = useItems('appointments');
+  const patients = useItems('customers');
+  const [doctor, setDoctor] = useState('');
+  const [walk, setWalk] = useState({ name: '', phone: '' });
+  const [busy, run] = useAction();
+  const day0 = today();
+  const todays = appts.items.filter((a) => a.date === day0 && !['cancelled'].includes(a.status));
+  const doctors = [...new Set(appts.items.map((a) => a.doctor).filter(Boolean))].sort();
+  const mine = todays.filter((a) => !doctor || a.doctor === doctor);
+  const nameOf = (a) => patients.items.find((p) => p.id === a.customerId)?.name || 'Patient';
+  const nextToken = Math.max(0, ...todays.map((a) => Number(a.token) || 0)) + 1;
+  const save = (id, patch) => api(`r/appointments/${id}`, { method: 'PUT', body: patch });
+  const arrive = (a) => run(async () => { await save(a.id, { status: 'arrived', token: a.token || nextToken, arrivedAt: new Date().toISOString() }); appts.reload(); }, `Token ${a.token || nextToken}`);
+  const callIn = (a) => run(async () => { await save(a.id, { status: 'in-consult' }); appts.reload(); }, `${nameOf(a)} called in`);
+  const finish = (a) => run(async () => { await save(a.id, { status: 'done' }); appts.reload(); });
+  const addWalkIn = (e) => {
+    e.preventDefault();
+    if (!doctor) { toast('Choose the doctor first', true); return; }
+    run(async () => {
+      const phone = walk.phone.replace(/\D/g, '').slice(-10);
+      let p = phone && patients.items.find((x) => String(x.phone || '').replace(/\D/g, '').endsWith(phone));
+      if (!p) p = await api('r/customers', { method: 'POST', body: { name: walk.name.trim(), phone } });
+      const start = nowTime();
+      await api('r/appointments', { method: 'POST', body: { customerId: p.id, doctor, date: day0, start, end: later(start, 10), status: 'arrived', token: nextToken, arrivedAt: new Date().toISOString(), walkIn: true, reason: 'Walk-in' } });
+      setWalk({ name: '', phone: '' });
+      appts.reload(); patients.reload();
+    }, `Token ${nextToken} given`);
+  };
+  const groups = [
+    ['With the doctor', mine.filter((a) => a.status === 'in-consult')],
+    ['Waiting', mine.filter((a) => a.status === 'arrived').sort((x, y) => (x.token || 0) - (y.token || 0))],
+    ['Booked, not arrived', mine.filter((a) => a.status === 'booked').sort((x, y) => String(x.start).localeCompare(String(y.start)))],
+    ['Seen today', mine.filter((a) => a.status === 'done')],
+  ];
+  return (
+    <>
+      <div className="page-head"><h1>Patient queue</h1><div className="head-actions">
+        <select aria-label="Doctor" value={doctor} onChange={(e) => setDoctor(e.target.value)}><option value="">All doctors</option>{doctors.map((d) => <option key={d}>{d}</option>)}</select>
+        <Link className="b" to="/app/x/schedule">Day view</Link>
+      </div></div>
+      <form className="card inline-form" onSubmit={addWalkIn}>
+        <h2>Walk-in</h2>
+        <label>Name<input required value={walk.name} onChange={(e) => setWalk({ ...walk, name: e.target.value })} /></label>
+        <label>Phone<input inputMode="tel" value={walk.phone} onChange={(e) => setWalk({ ...walk, phone: e.target.value })} /></label>
+        <button className="b primary" disabled={busy}>Give token {nextToken}</button>
+        {!doctor && <p className="muted">Choose a doctor above to add walk-ins to their queue.</p>}
+      </form>
+      <State loading={appts.loading} error={appts.error} onRetry={appts.reload}>
+        {groups.map(([title, rows]) => (
+          <section className="card" key={title}>
+            <h2>{title} <span className="muted">{rows.length}</span></h2>
+            {rows.length ? (
+              <ul className="rows">{rows.map((a) => (
+                <li key={a.id} className="row queue-row">
+                  <b className="token">{a.token ? `#${a.token}` : a.start}</b>
+                  <span><Link to={`/app/r/appointments/${a.id}`}>{nameOf(a)}</Link><br /><small className="muted">{[a.doctor, a.reason, waited(a) !== null && a.status === 'arrived' ? `waiting ${waited(a)} min` : ''].filter(Boolean).join(' · ')}</small></span>
+                  <span className="row-actions">
+                    {a.status === 'booked' && <button className="b" disabled={busy} onClick={() => arrive(a)}>Arrived</button>}
+                    {a.status === 'arrived' && <button className="b primary" disabled={busy} onClick={() => callIn(a)}>Call in</button>}
+                    {a.status === 'in-consult' && <><Link className="b primary" to={`/app/r/visits/new?${new URLSearchParams({ customerId: a.customerId, doctor: a.doctor || '', date: day0 })}`}>Write visit note</Link><button className="b" disabled={busy} onClick={() => finish(a)}>Done</button></>}
+                  </span>
+                </li>
+              ))}</ul>
+            ) : <p className="muted">None.</p>}
+          </section>
+        ))}
+      </State>
+    </>
+  );
+}
