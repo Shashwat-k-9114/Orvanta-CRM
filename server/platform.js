@@ -44,9 +44,17 @@ export async function platformRoutes(request, env, { user, org }, a, b) {
         mrrInr: mrr('inr'), arrInr: mrr('inr') * 12, mrrUsd: mrr('usd'),
         conversion: list.length ? Math.round((count('active') / list.length) * 100) : 0,
       },
+      storage: await storageStatus(db, env),
       byIndustry: Object.entries(list.reduce((m, t) => ({ ...m, [t.industry]: (m[t.industry] || 0) + 1 }), {})).sort((x, y) => y[1] - x[1]),
       tenants: list,
     });
+  }
+
+  if (a === 'storage' && b === 'move' && request.method === 'POST') {
+    const out = await env.files.moveToR2(25);
+    if (!out.configured) fail(400, 'R2 is not set up yet. Add the R2_* environment variables in Vercel.');
+    await audit(db, org.id, user, 'update', 'storage', null, `Moved ${out.moved} files to R2, ${out.left} left`);
+    return json(out);
   }
 
   if (a === 'tenants' && b && request.method === 'PUT') {
@@ -137,4 +145,11 @@ export async function subscriptionInvoice(db, us, user, pricing, before, after) 
       ours.gstin ? '' : 'Supplier not registered under GST; no GST charged.', after.currency === 'usd' ? 'Export of services; zero-rated.' : ''].filter(Boolean).join(' '),
   }, user);
   return invoice.number;
+}
+
+/** Where uploaded files live: how many are in R2 and how many still sit in the database. */
+async function storageStatus(db, env) {
+  const rows = await db.all("SELECT CASE WHEN location = 'r2' THEN 'r2' ELSE 'db' END AS place, COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM files GROUP BY 1");
+  const of = (p) => rows.find((r) => r.place === p) || { n: 0, bytes: 0 };
+  return { r2: !!env.files?.inR2, inR2: Number(of('r2').n), inDb: Number(of('db').n), dbMb: Math.round(Number(of('db').bytes) / 104857.6) / 10, r2Mb: Math.round(Number(of('r2').bytes) / 104857.6) / 10 };
 }

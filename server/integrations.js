@@ -139,7 +139,10 @@ export async function razorpayWebhook(request, env, { raiseInvoice, platformOrg 
 /** Vercel Cron calls this once a day: trial reminders, and the morning email of moves for Growth and Business. */
 export async function dailyJob(request, env, buildMoves) {
   if (!env.CRON_SECRET || request.headers.get('authorization') !== `Bearer ${env.CRON_SECRET}`) fail(401, 'Not allowed');
-  if (!emailOn(env)) return json({ skipped: 'email not configured' });
+  // Move a batch of older files from the database into R2 (no-op until R2 is configured).
+  let storage = null;
+  try { storage = await env.files?.moveToR2?.(200); } catch (e) { console.error('[cron] R2 move failed', e.message); }
+  if (!emailOn(env)) return json({ skipped: 'email not configured', storage });
   const db = env.db;
   const pricing = await loadPricing(db);
   const today = todayIST();
@@ -161,5 +164,5 @@ export async function dailyJob(request, env, buildMoves) {
         text: `Good morning ${owner.name.split(' ')[0]},\n\n${lines}\n\nOpen Today to send the messages: ${site(env)}/app\n\nOrvanta` }) ? 1 : 0;
     }
   }
-  return json({ ok: true, sent });
+  return json({ ok: true, sent, storage });
 }

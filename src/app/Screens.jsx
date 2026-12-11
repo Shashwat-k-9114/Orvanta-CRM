@@ -423,6 +423,24 @@ function PricingEditor() {
   );
 }
 
+/** File storage status, and a button to move files still in the database across to R2. */
+function StorageCard({ s, onDone }) {
+  const { toast } = useAdmin();
+  const [busy, setBusy] = useState(false);
+  if (!s) return null;
+  const move = async () => {
+    setBusy(true);
+    try { const r = await api('platform/storage/move', { method: 'POST' }); toast(`Moved ${r.moved} files; ${r.left} left`); onDone(); } catch (e) { toast(e.message, true); }
+    setBusy(false);
+  };
+  return (
+    <p className={`card notice${s.r2 ? '' : ' warn'}`}>
+      {s.r2 ? <>Files are stored in Cloudflare R2: {s.inR2} files, {s.r2Mb} MB.</> : <>R2 is not set up, so uploads are stored in the database. Add the R2 variables in Vercel to switch.</>}
+      {s.inDb > 0 && <> {s.inDb} older files ({s.dbMb} MB) are still in the database{s.r2 ? '; they move automatically each night.' : '.'} {s.r2 && <button className="b" disabled={busy} onClick={move}>{busy ? 'Moving…' : 'Move 25 now'}</button>}</>}
+    </p>
+  );
+}
+
 export function Platform() {
   const { user, org, pricing } = useAdmin();
   const allowed = org.isPlatform && MANAGERS.includes(user.role);
@@ -444,6 +462,7 @@ export function Platform() {
                 {[['Customers', m.tenants], ['Paying', m.paying], ['In trial', m.trials], ['Trial ended', m.expired], ['Lapsed', m.lapsed], ['MRR', money(m.mrrInr)], ['ARR', money(m.arrInr)], ['USD MRR', money(m.mrrUsd, 'usd')], ['Paying share', `${m.conversion}%`]]
                   .map(([k, v]) => <div key={k}><small>{k}</small><b>{v}</b></div>)}
               </div>
+              <StorageCard s={data.storage} onDone={reload} />
               <ul className="rows">
                 <li className="row head" aria-hidden="true"><span>Business</span><span>Industry</span><span>Status</span><span>Users</span><span>Records</span><span>MRR</span><span>Last sign-in</span></li>
                 {data.tenants.map((t) => (
