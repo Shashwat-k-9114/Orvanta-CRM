@@ -137,6 +137,7 @@ Both are optional. Without these keys the app keeps working: plans are paid by U
 | `RESEND_API_KEY`, `EMAIL_FROM` | Forgot-password emails, trial-ending emails and the owners' morning email of moves (Growth and Business). Verify your domain in Resend first |
 | `CRON_SECRET` | Lets Vercel Cron call `/api/cron/daily` at 08:00 IST (set in `vercel.json`) |
 | `SITE_URL` | Your live address, used in email links and the Razorpay return page |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Store uploads in Cloudflare R2 instead of Postgres. Older files keep working and move across each night (or from Platform console → Move 25 now). Optional `R2_ENDPOINT` overrides the account URL |
 
 ## Plans at a glance
 
