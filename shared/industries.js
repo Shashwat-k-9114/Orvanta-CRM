@@ -38,8 +38,9 @@ const LIST = [
       stages: ['new', 'contacted', 'opd-booked', 'consulted', 'admitted', 'lost'], tax: 0,
       extend: { customers: ['uhid UHID', 'bloodGroup:A+|A-|B+|B-|AB+|AB-|O+|O- Blood group', 'insurer Insurer / TPA', 'allergies:ta', 'emergencyContact:p Emergency contact'] },
       modules: [
-        mod('appointments', 'OPD appointments', 'Appointment', ['customerId:>customers* Patient', 'doctor:t*', 'date:d*', 'start:tm*', 'end:tm*', 'status:booked|arrived|done|no-show|cancelled=booked', 'department'], { clash: { by: 'doctor', date: 'date', start: 'start', end: 'end' }, board: 'status' }),
-        mod('admissions', 'Admissions & beds', 'Admission', ['customerId:>customers* Patient', 'bed:t* Bed / room', 'admitted:d*', 'discharged:d', 'status:admitted|discharge-pending|discharged=admitted', 'doctor', 'diagnosis:ta'], { board: 'status' }),
+        mod('appointments', 'OPD appointments', 'Appointment', ['customerId:>customers* Patient', 'doctor:t*', 'date:d*', 'start:tm*', 'end:tm*', 'status:booked|arrived|in-consult|done|no-show|cancelled=booked', 'department'], { clash: { by: 'doctor', date: 'date', start: 'start', end: 'end' }, board: 'status' }),
+        mod('visits', 'OPD notes', 'OPD note', ['customerId:>customers* Patient', 'date:d*', 'doctor', 'complaint:ta', 'diagnosis:ta', 'prescription:ta', 'followUp:d Follow-up date'], { alert: 'followUp', icon: 'file' }),
+        mod('admissions', 'Admissions & beds', 'Admission', ['customerId:>customers* Patient', 'bed:t* Bed / room', 'admitted:d*', 'discharged:d', 'status:admitted|discharge-pending|discharged=admitted', 'doctor', 'diagnosis:ta'], { board: 'status', number: 'IP', doc: { title: 'Discharge summary', show: ['admitted', 'discharged', 'doctor', 'diagnosis', 'procedures', 'treatment', 'investigations', 'condition', 'advice', 'medicinesAtDischarge', 'followUp'], items: [], sign: 'Treating doctor' } }),
         mod('claims', 'Insurance claims', 'Claim', ['customerId:>customers* Patient', 'insurer:t*', 'amount:m', 'status:pre-auth|submitted|queried|approved|settled|rejected=pre-auth', 'submitted:d', 'followUp:d Chase on'], { alert: 'followUp', board: 'status', icon: 'receipt' }),
       ],
     }),
@@ -56,7 +57,7 @@ const LIST = [
       terms: { leads: ['Catering enquiries', 'Enquiry'], customers: ['Guests', 'Guest'], orders: ['Catering orders', 'Catering order'], products: ['Menu & ingredients', 'Item'], tickets: ['Guest feedback', 'Feedback'] }, tax: 5,
       extend: { customers: ['preferences:ta Likes & allergies'], products: ['veg:veg|non-veg|egg|vegan'] },
       modules: [
-        mod('reservations', 'Reservations', 'Reservation', ['name:t* Guest name', 'table:t*', 'date:d*', 'start:tm*', 'end:tm*', 'guests:n', 'phone:p', 'status:booked|seated|done|no-show|cancelled=booked'], { clash: { by: 'table', date: 'date', start: 'start', end: 'end' }, board: 'status' }),
+        mod('reservations', 'Reservations', 'Reservation', ['name:t* Guest name', 'table:t*', 'date:d*', 'start:tm*', 'end:tm*', 'guests:n', 'phone:p', 'status:waitlist|booked|seated|done|no-show|cancelled=booked', 'occasion:none|birthday|anniversary|business|other=none', 'notes:ta Requests'], { clash: { by: 'table', date: 'date', start: 'start', end: 'end' }, board: 'status' }),
         mod('wastage', 'Wastage log', 'Wastage entry', ['item:t*', 'date:d*', 'qty:n', 'cost:m', 'reason:spoiled|returned|over-production|breakage|other'], { icon: 'wallet' }),
       ],
     }),

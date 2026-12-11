@@ -146,3 +146,50 @@ test('clinic: vitals and medicines on visits; walk-ins get tokens without clashi
   assert.ok((await t.ok('GET', 'moves')).items.some((x) => x.title.startsWith('Vaccination')), 'due vaccination shows up');
   await t.ok('POST', 'r/consents', { customerId: p.id, procedure: 'Minor excision', date: todayIST() });
 });
+
+test('hospital: OT clashes by theatre; discharge summary fields; referring doctor hears back; pending discharges surface', async () => {
+  const a = await app();
+  const t = await a.tenant('hospital');
+  const ref = await t.ok('POST', 'r/referrers', { name: 'Dr Sinha', phone: '9000000011', commission: 10 });
+  const p = await t.ok('POST', 'r/customers', { name: 'Kamal Joshi', phone: '9000000012', referrerId: ref.id });
+  await t.ok('POST', 'r/surgeries', { customerId: p.id, procedure: 'Lap cholecystectomy', surgeon: 'Dr Rao', theatre: 'OT 1', date: day(1), start: '09:00', end: '11:00' });
+  assert.equal((await t('POST', 'r/surgeries', { customerId: p.id, procedure: 'Hernia repair', surgeon: 'Dr Iyer', theatre: 'OT 1', date: day(1), start: '10:00', end: '11:00' })).status, 409);
+  const adm = await t.ok('POST', 'r/admissions', { customerId: p.id, bed: 'W2-04', admitted: day(-4), status: 'discharge-pending', deposit: 20000 });
+  assert.match(adm.number, /^IP\//);
+  assert.ok((await t.ok('GET', 'moves')).items.some((m) => m.key === `discharge:${adm.id}`));
+  await t.ok('PUT', `r/admissions/${adm.id}`, { status: 'discharged', discharged: todayIST(), condition: 'improved', treatment: 'Laparoscopic surgery', advice: 'Soft diet', followUp: day(7) });
+  const m = (await t.ok('GET', 'moves')).items.find((x) => x.key === `referrer:${adm.id}`);
+  assert.ok(m, 'referrer update move');
+  assert.equal(m.contact.phone, '9000000011');
+  assert.match(m.message.en, /thank you for referring Kamal Joshi/);
+  await t.ok('POST', 'r/nursing', { customerId: p.id, admissionId: adm.id, date: todayIST(), bp: '130/85', intake: 1500 });
+});
+
+test('retail: loyalty points earned on bills and taken back on cancel; credit notes against bills restock', async () => {
+  const a = await app();
+  const t = await a.tenant('retail');
+  const c = await t.ok('POST', 'r/customers', { name: 'Regular Riya', phone: '9000000021' });
+  const p = await t.ok('POST', 'r/products', { name: 'Basmati 5kg', price: 650, stock: 10, wholesalePrice: 600 });
+  const sale = await t.ok('POST', 'x/sale', { items: [{ productId: p.id, qty: 2 }], mode: 'cash', customerId: c.id });
+  assert.equal((await t.ok('GET', `r/customers/${c.id}`)).loyaltyPoints, 13);
+  const cn = await t.ok('POST', 'r/creditnotes', { customerId: c.id, saleId: sale.id, date: todayIST(), amount: 650, restock: true, items: [{ productId: p.id, qty: 1, price: 650 }] });
+  assert.match(cn.number, /^CN\//);
+  assert.equal((await t.ok('GET', `r/products/${p.id}`)).stock, 9, '10 − 2 sold + 1 returned');
+  await t.ok('POST', 'x/sale-void', { id: sale.id, reason: 'Wrong customer' });
+  assert.equal((await t.ok('GET', `r/customers/${c.id}`)).loyaltyPoints, 0);
+});
+
+test('restaurant: recipe food cost is worked out; platform payouts computed and chased; waitlist reservations', async () => {
+  const a = await app();
+  const t = await a.tenant('restaurant');
+  const paneer = await t.ok('POST', 'r/products', { name: 'Paneer (kg)', cost: 400 });
+  const r = await t.ok('POST', 'r/recipes', { name: 'Paneer tikka', menuPrice: 320, portions: 4, ingredients: [{ productId: paneer.id, qty: 1, unit: 'kg', cost: 400 }, { qty: 1, cost: 160 }] });
+  assert.equal(r.portionCost, 140);
+  assert.equal(r.foodCostPct, 43.8);
+  const o = await t.ok('POST', 'r/onlineorders', { orderRef: 'SW-1', platform: 'swiggy', date: day(-9), amount: 1000, commissionPct: 22, status: 'delivered' });
+  assert.equal(o.payout, 780);
+  const moves = (await t.ok('GET', 'moves')).items;
+  assert.ok(moves.some((m) => m.title.startsWith('Check 1 platform payout') && m.amount === 780));
+  assert.ok(moves.some((m) => m.key.startsWith('foodcost:')));
+  await t.ok('POST', 'r/reservations', { name: 'Mehra', table: 'T4', date: todayIST(), start: '20:00', end: '21:30', guests: 4, status: 'waitlist', occasion: 'anniversary' });
+});

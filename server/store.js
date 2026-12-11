@@ -34,6 +34,14 @@ export function store(db, org) {
   };
 
   const derive = (type, data) => {
+    if (type === 'recipes') {
+      const batch = (data.ingredients || []).reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.cost) || 0), 0);
+      const portionCost = Math.round((batch / Math.max(1, Number(data.portions) || 1)) * 100) / 100;
+      return { ...data, portionCost, foodCostPct: Number(data.menuPrice) > 0 ? Math.round((portionCost / Number(data.menuPrice)) * 1000) / 10 : null };
+    }
+    if (type === 'onlineorders' && Number(data.amount) > 0 && data.commissionPct !== undefined && data.commissionPct !== '' && !(Number(data.payout) > 0)) {
+      return { ...data, payout: Math.round(Number(data.amount) * (1 - Number(data.commissionPct) / 100) * 100) / 100 };
+    }
     if (type !== 'quotations' && type !== 'invoices') return data;
     const totals = computeTotals(data);
     return { ...data, total: totals.total, totals };
@@ -94,6 +102,7 @@ export function store(db, org) {
     await checkRefs(type, data);
     await checkClash(type, data);
     if (type === 'stockmoves') await adjustStock(data, 1);
+    if (type === 'creditnotes' && data.restock) for (const l of data.items || []) await adjustStock({ productId: l.productId, direction: 'in', qty: l.qty }, 1);
     const id = uid();
     const at = now();
     const full = derive(type, { ...data });

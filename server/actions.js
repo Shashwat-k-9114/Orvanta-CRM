@@ -115,7 +115,16 @@ async function makeBill(api, user, { lines, mode = 'cash', discount = 0, discoun
     lines: lines.map(({ gstRate, ...l }) => ({ ...l, ...(registered && { gstRate: Number(gstRate === '' || gstRate === undefined ? fallback : gstRate) }) })),
   }, user);
   if (mode !== 'credit') await payment(api, user, sale, mode);
+  await loyalty(api, user, sale, 1);
   return sale;
+}
+
+/** Retail loyalty: 1 point for every ₹100 billed to a known customer; taken back if the bill is cancelled. */
+async function loyalty(api, user, sale, sign) {
+  if (!sale.customerId || !api.schema.customers.fields.some((f) => f.name === 'loyaltyPoints')) return;
+  const points = Math.floor((Number(sale.total) || 0) / 100);
+  const c = points && await api.get('customers', sale.customerId);
+  if (c) await api.update('customers', c.id, { loyaltyPoints: Math.max(0, (Number(c.loyaltyPoints) || 0) + sign * points) }, user, 'loyalty');
 }
 
 const days = (from, to) => Math.max(1, Math.round((new Date(to) - new Date(from)) / 86400000));
@@ -160,6 +169,7 @@ const HANDLERS = {
       const source = (await api.list(type)).find((r) => r.billId === sale.id);
       if (source) await api.update(type, source.id, { billId: '', ...(type === 'fees' && { status: 'due' }) }, user);
     }
+    await loyalty(api, user, sale, -1);
     return api.update('sales', sale.id, { status: 'cancelled', cancelReason: reason }, user, 'cancel');
   }],
 

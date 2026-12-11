@@ -93,7 +93,8 @@ export async function gstr1(api, month) {
     for (const n of await api.list('creditnotes')) {
       if (!inMonth(n.date)) continue;
       const inv = invoices[n.invoiceId];
-      const rate = Number(inv?.gstRate) || 0;
+      const bill = !inv && n.saleId ? await api.get('sales', n.saleId) : null;
+      const rate = Number(inv?.gstRate ?? bill?.lines?.find((l) => l.gstRate)?.gstRate) || 0;
       const amount = Number(n.amount) || 0;
       const taxable = round2(Number(n.gstAmount) > 0 ? amount - Number(n.gstAmount) : (amount * 100) / (100 + rate));
       const c = customers[n.customerId];

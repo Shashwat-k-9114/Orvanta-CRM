@@ -104,6 +104,25 @@ export async function buildMoves(db, { user, org }) {
     }
   }
 
+  // Hospitals: finish pending discharges, and tell referring doctors how their patient did.
+  const referrers = await of('referrers');
+  for (const a of await of('admissions')) {
+    const c = person(a.customerId);
+    if (a.status === 'discharge-pending') add({ key: `discharge:${a.id}`, kind: 'care', score: 92, title: `Finish discharge of ${c?.name || 'patient'}`, why: `${a.bed || 'Bed'} · bill and summary pending`, hi: { title: `${c?.name || 'मरीज़'} की छुट्टी पूरी करें`, why: `${a.bed || 'बेड'} · बिल और सारांश बाकी` }, to: `/app/r/admissions/${a.id}` });
+    const ref = c?.referrerId && referrers.find((r) => r.id === c.referrerId);
+    if (ref && a.status === 'discharged' && a.discharged && a.discharged >= plus(-3)) {
+      add({ key: `referrer:${a.id}`, kind: 'care', score: 58, title: `Update Dr ${ref.name.replace(/^Dr\.?\s*/i, '')} on ${c.name}`, why: `Their patient was discharged ${a.discharged === today ? 'today' : `on ${a.discharged}`}`, hi: { title: `डॉ ${ref.name} को ${c.name} की जानकारी दें`, why: 'उनका भेजा मरीज़ डिस्चार्ज हो गया' }, to: `/app/r/admissions/${a.id}`,
+        contact: { name: ref.name, phone: ref.phone || '', links: { customerId: c.id } },
+        message: { en: `Dear Dr ${first(ref.name.replace(/^Dr\.?\s*/i, ''))}, thank you for referring ${c.name} to ${org.name}. ${a.condition ? `They were discharged in ${a.condition.replace('-', ' ')} condition` : 'They have been discharged'}${a.followUp ? `, with follow-up on ${a.followUp}` : ''}.`, hi: `डॉ ${ref.name} जी, ${c.name} को ${org.name} भेजने के लिए धन्यवाद। उन्हें छुट्टी दे दी गई है${a.followUp ? `, फॉलो-अप ${a.followUp} को है` : ''}।` } });
+    }
+  }
+  const unpaid = (await of('onlineorders')).filter((o) => !o.settled && o.status === 'delivered' && o.date <= plus(-7));
+  if (unpaid.length) {
+    const due = unpaid.reduce((s, o) => s + (Number(o.payout) || Number(o.amount) || 0), 0);
+    add({ key: `payouts:${today}`, kind: 'money', score: 95, amount: due, title: `Check ${unpaid.length} platform payout${unpaid.length > 1 ? 's' : ''}`, why: `${[...new Set(unpaid.map((o) => o.platform))].join(', ')} orders over a week old, not marked paid`, hi: { title: `${unpaid.length} ऑनलाइन ऑर्डर का भुगतान जाँचें`, why: 'एक हफ़्ते से पुराने, भुगतान दर्ज नहीं' }, to: '/app/r/onlineorders' });
+  }
+  const costly = (await of('recipes')).filter((r) => r.foodCostPct > 40);
+  if (costly.length) add({ key: `foodcost:${today}`, kind: 'stock', score: 50, title: `${costly.length} dish${costly.length > 1 ? 'es' : ''} above 40% food cost`, why: costly.slice(0, 3).map((r) => `${r.name} ${r.foodCostPct}%`).join(', '), hi: { title: `${costly.length} व्यंजनों की लागत 40% से ज़्यादा`, why: costly.slice(0, 3).map((r) => r.name).join(', ') }, to: '/app/r/recipes' });
   for (const l of await of('labs')) {
     if (l.status !== 'reported') continue;
     const c = person(l.customerId);
