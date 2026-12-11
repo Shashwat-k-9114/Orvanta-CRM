@@ -146,7 +146,7 @@ export const faqFor = (p, apps) => [
   [`What is a good CRM for ${lower(p.name)} in India?`, `Look for one that fits your daily work, your budget and your phone. Orvanta has an edition for ${lower(p.name)} with a daily list of what to do, WhatsApp-ready messages in English or Hindi and UPI codes on bills. Try it with your own data before paying.`],
   [`What does the ${lower(p.name)} edition include?`, apps.length ? `Customers, follow-ups, quotations, invoices and tasks, plus: ${apps.join('; ')}.` : 'Customers, follow-ups, quotations, invoices, tasks, documents and support, with stages and words that match your work.'],
   ['Is there a free trial?', 'Yes. New accounts get a 14-day trial of the Growth plan without a card. After that it is priced per user, with storage included per user.'],
-  ['Does it send messages by itself?', 'No. It writes the message and opens WhatsApp. You press send.'],
+  ['Does it send messages by itself?', 'Only if you connect your own WhatsApp Business number. Otherwise it writes the message and opens WhatsApp, and you press send.'],
 ];
 
 /** How editions are grouped in menus and on the industries page. Every edition appears once. */

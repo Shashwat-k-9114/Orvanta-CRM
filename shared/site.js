@@ -2,7 +2,7 @@
 import { BRAND, hasEmail } from './brand.js';
 import { INDUSTRIES, INDUSTRY_LIST } from './industries.js';
 import { buildSchema } from './schema.js';
-import { APPS, BOOKING_HIGHLIGHTS } from './specialist.js';
+import { APPS, BOOKING_HIGHLIGHTS, HIGHLIGHTS } from './specialist.js';
 import { DEFAULT_PRICING, money } from './pricing.js';
 import { CAMPAIGNS, ROLES, PLAYBOOK, faqFor, lower } from './campaigns.js';
 import { MARKET, productFacts, siteFacts } from './facts.js';
@@ -17,7 +17,11 @@ export const FEATURES = [
   ['Orders & operations', 'Track work from confirmed to done, with checklists, suppliers and documents attached.'],
   ['Stock & suppliers', 'Prices, stock levels, expiry dates and low-stock warnings.'],
   ['Money in and out', 'Payments, dues, expenses and a six-month view of bookings against collections.'],
-  ['Tools for your trade', 'A billing counter with barcode scanning, inventory and supplier orders, field sales check-ins, school registers and report cards, table and kitchen screens, room and appointment calendars and production, depending on your edition.'],
+  ['Tools for your trade', 'Each of the 23 editions adds its own: a patient queue and prescriptions for clinics, an OT schedule and discharge summaries for hospitals, recipe costing for restaurants, booking-site calendar sync for hotels, quality checks for factories, a compliance calendar for CAs, 80G receipts for NGOs, and more.'],
+  ['WhatsApp Business', 'Connect your own WhatsApp Business number to send messages straight from Today, and to send tomorrow’s appointment reminders automatically each morning.'],
+  ['IndiaMART leads', 'Enquiries from your IndiaMART account arrive as hot leads every morning, with no duplicates.'],
+  ['Recurring billing', 'Retainers, AMCs, rentals and memberships raise their own invoices on the right day.'],
+  ['Printed documents', 'Prescriptions, lab reports, discharge summaries, job cards, lorry receipts, challans, certificates, 80G receipts and more, on your letterhead.'],
   ['UPI payments', 'Show a scan-to-pay code on bills and invoices. Money goes straight to your own UPI ID.'],
   ['GST returns & Tally', 'GSTR-1 files for your CA every month (B2B, B2CL, B2CS and HSN summary), and a Tally import file of your sales vouchers on Growth and Business.'],
   ['Discounts your way', 'Give a discount in rupees or as a percentage on the counter, quotations and invoices.'],
@@ -30,13 +34,13 @@ export const FEATURES = [
 
 export const FAQS = [
   ['What is Orvanta?', 'Orvanta is a cloud CRM and operations platform. A shared core handles leads, customers, quotes, orders, invoices, payments, documents and support, and an industry edition adds what your kind of business needs.'],
-  ['What makes it different?', 'It is built around Today’s Moves: a short ranked list of what to do now, drawn from your own records by simple rules, with the WhatsApp message already written. Nothing is sent without you.'],
+  ['What makes it different?', 'It is built around Today’s Moves: a short ranked list of what to do now, drawn from your own records by simple rules, with the WhatsApp message already written. Nothing is sent without you, unless you switch on automatic reminders from your own WhatsApp Business number.'],
   ['How much does it cost?', `Plans start at ${money(DEFAULT_PRICING.plans.starter.inr)} per user per month, billed annually, plus 18% GST. Each user brings ${DEFAULT_PRICING.plans.starter.storageGbPerUser} to ${DEFAULT_PRICING.plans.business.storageGbPerUser} GB of storage depending on the plan; extra storage is ${money(DEFAULT_PRICING.storage.inr)} per GB per month. Larger teams get volume discounts.`],
   ['Is there a free trial?', `Yes. Every new account gets ${DEFAULT_PRICING.trialDays} days of the Growth plan with no card required. After that you choose a plan; until you do, your data stays safe and you can still view and export it.`],
   ['Is GST charged?', 'Yes, 18% GST is added to the subscription: CGST and SGST inside our state, IGST from other states. Add your GSTIN to get a tax invoice and claim input tax credit.'],
   ['Which industries are supported?', `${INDUSTRY_LIST.map((p) => p.name).join(', ')}.`],
   ['Can I use my own logo?', 'Yes. The Business plan puts your logo and colour on the app and on the quotations and invoices your clients see.'],
-  ['Do you send WhatsApp messages automatically?', 'No. The buttons open WhatsApp, your SMS app or your email with the message filled in, and record it on the timeline. You press send.'],
+  ['Do you send WhatsApp messages automatically?', 'Only if you connect your own WhatsApp Business account in Settings. Then messages go from your number with one tap, and tomorrow’s appointment reminders can go out each morning on their own. Without it, the buttons open WhatsApp with the message filled in and you press send.'],
   ['Does it take payments?', 'Bills and invoices can show a UPI code that pays you directly. It is not a payment gateway, so you confirm receipt in your bank or UPI app and mark the bill paid.'],
   ['Can other companies see my data?', 'No. Every record is tied to your organisation and every request is checked against it. Our own staff console shows account and usage figures, not your records.'],
 ];
@@ -106,6 +110,7 @@ export function pageModel(path) {
       ld: [software, { '@type': 'Service', name: `CRM for ${p.name}`, provider: org, areaServed: 'IN', audience: { '@type': 'BusinessAudience', name: p.name } }, faqOf(faq)],
       blocks: [['h1', `CRM for ${lower(p.name)}`], ['p', `${campaign.headline} ${p.headline}`], ['h2', 'At a glance'], ['ul', productFacts(p.slug).map(([k, v]) => `${k}: ${v}`)], ['h2', 'India in numbers'], ['ul', marketLines()], ['h2', 'Problems it solves'], ['ul', p.pains],
         ['h2', 'What a morning looks like (illustrative)'], ['ul', campaign.moves.map((x) => `${x.title}: ${x.why}`)],
+        ...(HIGHLIGHTS[p.slug] ? [['h2', 'Built for your trade'], ['ul', HIGHLIGHTS[p.slug]]] : []),
         ['h2', 'Specialist tools'], ['ul', [...(BOOKING_HIGHLIGHTS[p.slug] ? [BOOKING_HIGHLIGHTS[p.slug]] : []), ...apps, 'Day report, spreadsheet import and full data backup']],
         ['h2', 'Your first month'], ['ul', PLAYBOOK.map(([a, b]) => `${a}: ${b}`)], ['h2', 'What is included'], ['ul', modules],
         ['h2', 'Questions'], ...faq.flatMap(([q, a]) => [['h3', q], ['p', a]])],

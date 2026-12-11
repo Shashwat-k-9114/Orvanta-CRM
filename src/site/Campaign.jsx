@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { BRAND } from '../../shared/brand.js';
 import { INDUSTRIES, INDUSTRY_LIST } from '../../shared/industries.js';
 import { CAMPAIGNS, ROLES, PLAYBOOK, GROUPS, faqFor, lower } from '../../shared/campaigns.js';
-import { APPS, BOOKING_HIGHLIGHTS } from '../../shared/specialist.js';
+import { APPS, BOOKING_HIGHLIGHTS, HIGHLIGHTS } from '../../shared/specialist.js';
 import { industryModules } from '../../shared/site.js';
 import { MARKET, productFacts } from '../../shared/facts.js';
 import { DEFAULT_PRICING, money } from '../../shared/pricing.js';
@@ -97,6 +97,15 @@ export function IndustryCampaign({ slug, cta, form }) {
           </div>
         </div>
       </section>
+
+      {HIGHLIGHTS[slug] && (
+        <section className="block cream">
+          <div className="wrap problems">
+            <div><h2>What the {lower(p.name)} edition does that a general CRM does not.</h2></div>
+            <ul>{HIGHLIGHTS[slug].map((x) => <li key={x}><Icon n="check" size={18} />{x}</li>)}</ul>
+          </div>
+        </section>
+      )}
 
       <section className="block tint">
         <div className="wrap glance">
