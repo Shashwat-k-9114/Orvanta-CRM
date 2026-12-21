@@ -239,7 +239,9 @@ function PublicForm() {
 function Auth({ mode }) {
   const [params] = useSearchParams();
   const [needCode, setNeedCode] = useState(false);
-  const [state, submit] = useSubmit(async (form) => {
+  const [show, setShow] = useState(false);
+  const [state, submit] = useSubmit(async ({ confirm, ...form }) => {
+    if (mode !== 'login' && confirm !== form.password) throw new Error('The two passwords do not match. Type the same password in both boxes.');
     const out = await call(`auth/${mode}`, { ...form, acceptTerms: form.acceptTerms === 'on' });
     if (out?.needCode) { setNeedCode(true); return; }
     window.location.assign('/app');
@@ -258,7 +260,9 @@ function Auth({ mode }) {
           {signup && <Input label="Your name" name="name" required autoComplete="name" />}
           {mode === 'signup' && <Input label="Phone (optional)" name="phone" type="tel" autoComplete="tel" />}
           <Input label="Email" name="email" type="email" required autoComplete="username" />
-          <Input label={signup ? 'Password (10+ characters)' : 'Password'} name="password" type="password" required minLength={signup ? 10 : undefined} autoComplete={signup ? 'new-password' : 'current-password'} />
+          <Input label={signup ? 'Password (10+ characters)' : 'Password'} name="password" type={show ? 'text' : 'password'} required minLength={signup ? 10 : undefined} autoComplete={signup ? 'new-password' : 'current-password'} />
+          {signup && <Input label="Type the password again" name="confirm" type={show ? 'text' : 'password'} required minLength={10} autoComplete="new-password" onPaste={(e) => e.preventDefault()} title="Type it again to make sure there is no typo" />}
+          <label className="check"><input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} /> <span>Show password</span></label>
           {needCode && <Input label="6-digit code from your authenticator app (or a recovery code)" name="code" required autoComplete="one-time-code" inputMode="numeric" autoFocus />}
           {mode === 'signup' && <label className="check"><input type="checkbox" name="acceptTerms" required /> <span>I accept the <Link to="/terms">terms</Link> and <Link to="/privacy">privacy policy</Link></span></label>}
           {mode === 'signup' && <input className="hp" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />}
@@ -309,6 +313,23 @@ function Reset() {
           <button className="btn big" disabled={state.busy}>{state.busy ? 'Please wait…' : 'Save new password'}</button>
         </form>
       )}
+    </div></main>
+  );
+}
+
+function Verify() {
+  const [params] = useSearchParams();
+  const [state, setState] = useState({ busy: true });
+  useEffect(() => {
+    call('auth/verify', { token: params.get('token') }).then(() => setState({ done: true })).catch((e) => setState({ error: e.message }));
+  }, [params]);
+  return (
+    <main className="auth"><div className="panel">
+      <Link to="/" className="logo"><img src="/icon.svg" alt="" width="30" height="30" />{BRAND.name}</Link>
+      <h1>Confirm your email</h1>
+      {state.busy && <p>Checking your link…</p>}
+      {state.done && <p className="ok" role="status">Thank you, your email is confirmed. <Link to="/app">Open Orvanta</Link></p>}
+      {state.error && <p className="err" role="alert">{state.error}</p>}
     </div></main>
   );
 }
@@ -389,6 +410,7 @@ export default function Site() {
       <Route path="/setup" element={<Auth mode="setup" />} />
       <Route path="/forgot" element={<Forgot />} />
       <Route path="/reset" element={<Reset />} />
+      <Route path="/verify" element={<Verify />} />
       <Route path="/f/:key" element={<PublicForm />} />
       <Route path="/share/:token" element={<Share />} />
       <Route path="*" element={page(<NotFound />)} />

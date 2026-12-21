@@ -5,7 +5,8 @@ import { Link, useParams } from 'react-router-dom';
 import { INDUSTRIES } from '../../shared/industries.js';
 import { appsFor } from '../../shared/specialist.js';
 import { round2, discountAmount } from '../../shared/money.js';
-import { api, useAdmin, useLoad, inr, day, today, label, recordTitle, download, RESOURCES } from './lib';
+import { api, useAdmin, useLoad, inr, day, today, label, recordTitle, download, downloadBlob, RESOURCES } from './lib';
+import { xlsxBlob, readXlsx } from './xlsx';
 import { I, Sheet, State, Badge } from './ui';
 import UpiQr from '../UpiQr';
 import { BRAND } from '../../shared/brand.js';
@@ -54,6 +55,30 @@ const Letterhead = () => {
   );
 };
 
+/** The GST inside a bill, rate by rate. Bill prices include tax. */
+function GstSummary({ sale }) {
+  const gross = sale.lines.reduce((s, l) => s + l.qty * l.price, 0);
+  const factor = gross ? (gross - (Number(sale.discount) || 0)) / gross : 0;
+  const byRate = new Map();
+  for (const l of sale.lines) {
+    const rate = Number(l.gstRate) || 0;
+    const value = l.qty * l.price * factor;
+    byRate.set(rate, (byRate.get(rate) || 0) + value);
+  }
+  const rows = [...byRate].sort((a, b) => a[0] - b[0]).map(([rate, value]) => {
+    const taxable = round2((value * 100) / (100 + rate));
+    const tax = round2(value - taxable);
+    return { rate, taxable, cgst: round2(tax / 2), sgst: round2(tax - round2(tax / 2)) };
+  });
+  return (
+    <table className="gst-summary">
+      <thead><tr><th>GST</th><th>Taxable</th><th>CGST</th><th>SGST</th></tr></thead>
+      <tbody>{rows.map((r) => <tr key={r.rate}><td>{r.rate}%</td><td>{inr(r.taxable)}</td><td>{inr(r.cgst)}</td><td>{inr(r.sgst)}</td></tr>)}</tbody>
+      <tfoot><tr><td>Total</td><td>{inr(rows.reduce((s, r) => s + r.taxable, 0))}</td><td colSpan="2">GST {inr(rows.reduce((s, r) => s + r.cgst + r.sgst, 0))}</td></tr></tfoot>
+    </table>
+  );
+}
+
 export function Receipt({ sale, onClose }) {
   const { org } = useAdmin();
   return (
@@ -66,7 +91,7 @@ export function Receipt({ sale, onClose }) {
       </table>
       {sale.discount > 0 && <p className="r">Discount{sale.discountPct ? ` (${sale.discountPct}%)` : ''} −{inr(sale.discount)}</p>}
       <p className="r total">Total {inr(sale.total)}</p>
-      {sale.taxAmount > 0 && <p className="r">Includes GST {inr(sale.taxAmount)} (CGST {inr(sale.taxAmount / 2)} + SGST {inr(sale.taxAmount / 2)})</p>}
+      {org.company.gstin && <GstSummary sale={sale} />}
       <p>{sale.status === 'due' ? 'Payment due' : `Paid by ${sale.mode === 'upi' ? 'UPI' : label(sale.mode).toLowerCase()}`}</p>
       {sale.status === 'due' && <UpiQr upiId={org.company.upiId} name={org.name} amount={sale.total} note={sale.number} />}
       <p>Thank you.</p>
@@ -203,25 +228,39 @@ function ProductPicker({ products, onPick, placeholder = 'Scan a barcode or type
   );
 }
 
+/** Items that keep stock cannot be added past what is in stock; services (stock left blank) have no limit. */
+const stockOf = (p) => (p.stock !== undefined && p.stock !== '' && p.stock !== null ? Number(p.stock) : null);
+
 function useCart() {
+  const { toast } = useAdmin();
   const [lines, setLines] = useState([]);
-  const add = (p) => setLines((l) => {
-    const at = l.findIndex((x) => x.productId === p.id);
-    return at >= 0 ? l.map((x, i) => (i === at ? { ...x, qty: Number(x.qty) + 1 } : x)) : [...l, { productId: p.id, desc: p.name, qty: 1, price: p.price || 0 }];
-  });
-  const set = (i, k, v) => setLines((l) => l.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const add = (p) => {
+    const max = stockOf(p);
+    const have = lines.find((x) => x.productId === p.id);
+    const next = (have ? Number(have.qty) || 0 : 0) + 1;
+    if (max !== null && next > max) { toast(max > 0 ? `Only ${max} of ${p.name} in stock` : `${p.name} is out of stock`, true); return; }
+    setLines((l) => {
+      const at = l.findIndex((x) => x.productId === p.id);
+      return at >= 0 ? l.map((x, i) => (i === at ? { ...x, qty: Number(x.qty) + 1 } : x)) : [...l, { productId: p.id, desc: p.name, qty: 1, price: p.price || 0, ...(max !== null && { max }) }];
+    });
+  };
+  const set = (i, k, v) => {
+    const line = lines[i];
+    if (k === 'qty' && line?.max !== undefined && Number(v) > line.max) { toast(`Only ${line.max} of ${line.desc} in stock`, true); v = line.max; }
+    setLines((l) => l.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  };
   const drop = (i) => setLines((l) => l.filter((_, j) => j !== i));
   const total = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
-  return { lines, add, set, drop, total, clear: () => setLines([]) };
+  return { lines: lines.map(({ max, ...l }) => l), raw: lines, add, set, drop, total, clear: () => setLines([]) };
 }
 
 function CartLines({ cart, notes }) {
   return (
     <ul className="cart">
-      {cart.lines.map((l, i) => (
+      {cart.raw.map((l, i) => (
         <li key={l.productId || i}>
-          <b>{l.desc}</b>
-          <input type="number" min="0" step="any" aria-label={`Quantity of ${l.desc}`} value={l.qty} onChange={(e) => cart.set(i, 'qty', e.target.value)} />
+          <b>{l.desc}{l.max !== undefined && <small className="muted"> {l.max} in stock</small>}</b>
+          <input type="number" min="0" max={l.max} step="any" aria-label={`Quantity of ${l.desc}`} value={l.qty} onChange={(e) => cart.set(i, 'qty', e.target.value)} />
           <input type="number" min="0" step="any" aria-label={`Rate of ${l.desc}`} value={l.price} onChange={(e) => cart.set(i, 'price', e.target.value)} />
           <button type="button" className="icon-btn" aria-label={`Remove ${l.desc}`} onClick={() => cart.drop(i)}><I n="x" /></button>
           {notes && <input className="note" placeholder="Kitchen note" value={l.note || ''} onChange={(e) => cart.set(i, 'note', e.target.value)} />}
@@ -250,6 +289,7 @@ export function DiscountInput({ value, type, onValue, onType, gross }) {
 }
 
 function Counter() {
+  const { org } = useAdmin();
   const products = useItems('products');
   const customers = useItems('customers');
   const cart = useCart();
@@ -276,6 +316,7 @@ function Counter() {
             <label>Customer<select value={customerId} onChange={(e) => setCustomerId(e.target.value)}><option value="">Walk-in</option>{customers.items.map((c) => <option key={c.id} value={c.id}>{c.name}{c.phone ? ` · ${c.phone}` : ''}</option>)}</select></label>
             <DiscountInput value={discount} type={discountType} onValue={setDiscount} onType={setDiscountType} gross={cart.total} />
             <p className="grand">{inr(total)}</p>
+            {!org.company.gstin && <p className="muted small">Bills show GST once you add your GSTIN in <Link to="/app/settings">Settings</Link>. Until then the bill is a plain receipt with no GST.</p>}
             <PayPicker total={total} mode={mode} setMode={setMode} />
             <button className="b primary block" disabled={busy || !cart.lines.length} onClick={save}>{busy ? 'Saving…' : mode === 'credit' ? 'Save as credit' : 'Paid, save bill'}</button>
           </section>
@@ -658,6 +699,19 @@ export function parseCsv(text) {
   return rows.filter((r) => r.some((x) => x.trim()));
 }
 
+const IMPORT_SKIP = ['items', 'ref', 'user', 'lines'];
+const cellText = (v) => (v === undefined || v === null ? '' : typeof v === 'string' ? v.trim() : v);
+
+/** What each column of the template takes, for the "How to fill" sheet. */
+const howTo = (f) => (f.type === 'select' ? `Pick from the drop-down (${f.options.length} choices)`
+  : f.type === 'date' ? 'A date, like 31-12-2026'
+    : f.type === 'boolean' ? 'yes or no'
+      : f.type === 'phone' ? 'Digits, like 98765 43210'
+        : f.type === 'digits' ? `${f.length || ''} digits`.trim()
+          : f.type === 'gstin' ? '15 characters, like 27ABCPE1234F1ZB'
+            : f.type === 'pan' ? '10 characters, like ABCPE1234F'
+              : ['number', 'money'].includes(f.type) ? 'A number' : 'Text');
+
 export function Import() {
   const { user, toast } = useAdmin();
   const types = ['customers', 'products', 'leads', 'vendors'].filter((t) => RESOURCES[t]);
@@ -665,37 +719,78 @@ export function Import() {
   const [rows, setRows] = useState([]);
   const [result, setResult] = useState(null);
   const [busy, run] = useAction();
-  const fields = RESOURCES[type].fields.filter((f) => !f.readOnly && !['items', 'ref', 'user', 'lines'].includes(f.type));
+  const fields = RESOURCES[type].fields.filter((f) => !f.readOnly && !IMPORT_SKIP.includes(f.type));
   const read = useCallback(async (file) => {
-    const [head, ...body] = parseCsv(await file.text());
-    const map = head.map((h) => fields.find((f) => [f.name, f.label].some((v) => v.toLowerCase() === h.trim().toLowerCase()))?.name);
+    let table;
+    try { table = /\.xlsx$/i.test(file.name) ? await readXlsx(file) : parseCsv(await file.text()); } catch (e) { toast(e.message, true); return; }
+    const [head = [], ...body] = table;
+    const key = (v) => String(v).trim().toLowerCase().replace(/\s*\*$/, '');
+    const map = head.map((h) => fields.find((f) => [f.name, f.label].some((v) => v.toLowerCase() === key(h)))?.name);
     if (!map.some(Boolean)) { toast('No column headings matched. Start from the template.', true); return; }
     setResult(null);
-    setRows(body.map((r) => Object.fromEntries(map.map((name, i) => [name, r[i]?.trim()]).filter(([name, v]) => name && v))));
+    setRows(body.map((r) => Object.fromEntries(map.map((name, i) => [name, cellText(r[i])]).filter(([name, v]) => name && v !== ''))).filter((r) => Object.keys(r).length));
   }, [fields, toast]);
   const send = () => run(async () => {
     const total = { imported: 0, errors: [] };
     for (let i = 0; i < rows.length; i += 200) {
       const r = await post(`import/${type}`, { rows: rows.slice(i, i + 200) });
       total.imported += r.imported;
-      total.errors.push(...r.errors.map((e) => `Block ${i / 200 + 1}, ${e}`));
+      total.errors.push(...r.errors.map((e) => (rows.length > 200 ? `Block ${i / 200 + 1}, ${e}` : e)));
     }
     setResult(total); setRows([]);
   });
-  const backup = () => run(async () => download('backup.json', JSON.stringify(await api('export'), null, 1), 'application/json'));
+  const template = () => {
+    const blob = xlsxBlob([
+      {
+        name: RESOURCES[type].label, rows: [fields.map((f) => f.label + (f.required ? ' *' : ''))], widths: fields.map((f) => Math.max(14, f.label.length + 4)),
+        lists: fields.map((f, col) => (f.type === 'select' ? { col, values: f.options } : f.type === 'boolean' ? { col, values: ['yes', 'no'] } : null)).filter(Boolean),
+        dates: fields.map((f, col) => (f.type === 'date' ? col : null)).filter((c) => c !== null),
+      },
+      { name: 'How to fill', rows: [['Column', 'What to enter'], ...fields.map((f) => [f.label + (f.required ? ' (required)' : ''), howTo(f)])], widths: [32, 48] },
+    ]);
+    downloadBlob(`${type}-template.xlsx`, blob);
+  };
+  const backup = () => run(async () => {
+    const { data, business } = await api('export');
+    const names = {};
+    for (const [t, list] of Object.entries(data)) for (const r of list) names[r.id] = RESOURCES[t] ? recordTitle(t, r) : r.id;
+    const sheets = Object.entries(data).filter(([t]) => RESOURCES[t]).map(([t, list]) => {
+      const cols = RESOURCES[t].fields;
+      const value = (f, v) => (v === undefined || v === null || v === '' ? '' : f.type === 'ref' ? names[v] || v : f.type === 'date' ? { date: v }
+        : f.type === 'boolean' ? (v ? 'yes' : 'no') : Array.isArray(v) ? (f.type === 'items' ? v.map((x) => Object.values(x).filter((y) => typeof y !== 'object').join(' ')).join('; ') : v.join('; '))
+          : typeof v === 'object' ? JSON.stringify(v) : ['number', 'money'].includes(f.type) ? Number(v) : String(v));
+      const extra = list.some((r) => r.total !== undefined) && !cols.some((f) => f.name === 'total') ? [{ name: 'total', label: 'Total', type: 'money' }] : [];
+      const all = [...cols, ...extra];
+      return { name: RESOURCES[t].label, rows: [[...all.map((f) => f.label), 'Created'], ...list.map((r) => [...all.map((f) => value(f, r[f.name])), { date: String(r.createdAt).slice(0, 10) }])], widths: [...all.map(() => 18), 12] };
+    });
+    downloadBlob(`${business || 'backup'} backup ${today()}.xlsx`.replace(/[^\w .-]/g, ''), xlsxBlob(sheets.length ? sheets : [{ name: 'Empty', rows: [['Nothing entered yet']] }]));
+  });
+  const backupJson = () => run(async () => download('backup.json', JSON.stringify(await api('export'), null, 1), 'application/json'));
   return (
     <>
       <div className="page-head"><h1>Import & backup</h1></div>
       <section className="card">
         <h2>Bring in your existing list</h2>
-        <p className="muted">Save your spreadsheet as CSV. The first row must be column headings.</p>
-        <label>What is it?<select value={type} onChange={(e) => { setType(e.target.value); setRows([]); }}>{types.map((t) => <option key={t} value={t}>{RESOURCES[t].label}</option>)}</select></label>
-        <button className="b ghost" onClick={() => download(`${type}-template.csv`, fields.map((f) => `"${f.label}"`).join(','))}>Download template</button>
-        <label>CSV file<input type="file" accept=".csv,text/csv" onChange={(e) => e.target.files[0] && read(e.target.files[0])} /></label>
+        <p className="muted">Fill in the Excel template, or use your own spreadsheet saved as .xlsx or .csv with column headings in the first row. Dates can be typed like 31-12-2026, and states by name (Delhi) or GST code (07).</p>
+        <label>What is it?<select value={type} onChange={(e) => { setType(e.target.value); setRows([]); setResult(null); }}>{types.map((t) => <option key={t} value={t}>{RESOURCES[t].label}</option>)}</select></label>
+        <div className="head-actions">
+          <button className="b" onClick={template}>Download Excel template</button>
+          <button className="b ghost" onClick={() => download(`${type}-template.csv`, fields.map((f) => `"${f.label}"`).join(','))}>CSV template</button>
+        </div>
+        <label>Spreadsheet (.xlsx or .csv)<input type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => e.target.files[0] && read(e.target.files[0])} /></label>
         {rows.length > 0 && <><p>{rows.length} rows ready. First one: {recordTitle(type, rows[0])}</p><button className="b primary" disabled={busy} onClick={send}>{busy ? 'Importing…' : 'Import'}</button></>}
         {result && <><p><b>{result.imported} imported.</b></p>{result.errors.map((e) => <p key={e} className="late">{e}</p>)}</>}
       </section>
-      {user.role === 'owner' && <section className="card"><h2>Backup</h2><p className="muted">Download everything you have entered as one file. Uploaded files are not included.</p><button className="b" disabled={busy} onClick={backup}>Download backup</button></section>}
+      {user.role === 'owner' && (
+        <section className="card">
+          <h2>Backup</h2>
+          <p className="muted">Download everything you have entered. The Excel file has one sheet per section, ready to open; the JSON file keeps every detail for moving to another system. Uploaded files are not included.</p>
+          <div className="head-actions">
+            <button className="b primary" disabled={busy} onClick={backup}>Download backup (Excel)</button>
+            <button className="b ghost" disabled={busy} onClick={backupJson}>Full backup (JSON)</button>
+          </div>
+        </section>
+      )}
     </>
   );
 }

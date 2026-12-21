@@ -236,7 +236,8 @@ function TwoFactor() {
         <form onSubmit={confirm}>
           <p>Scan this with Google Authenticator, Microsoft Authenticator or any authenticator app, then enter the 6-digit code it shows.</p>
           <img src={qr} alt="QR code to add Orvanta to your authenticator app" width="180" height="180" style={{ imageRendering: 'pixelated' }} />
-          <p className="muted">Can’t scan? Enter this key: <code>{setup.secret.match(/.{1,4}/g).join(' ')}</code></p>
+          <p><a className="b" href={setup.url}>Open in authenticator app</a> <span className="muted">on this phone</span></p>
+          <p className="muted">Can’t scan or open it? Enter this key in the app: <code>{setup.secret.match(/.{1,4}/g).join(' ')}</code> <button type="button" className="b ghost" onClick={() => navigator.clipboard.writeText(setup.secret).then(() => toast('Key copied'))}>Copy key</button></p>
           <label>6-digit code<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" required value={code} onChange={(e) => setCode(e.target.value)} /></label>
           <button className="b primary">Turn on</button>
         </form>
@@ -266,8 +267,8 @@ export function Settings({ onSignOut }) {
         {user.role === 'owner' && (
           <form className="card" onSubmit={submit(() => send('org', { company }, 'Saved'))}>
             <h2>Business details</h2>
-            <p className="muted">Printed on quotations and invoices.</p>
-            {COMPANY.map(([k, l]) => <label key={k}>{l}{k === 'state' ? <select value={gstState(company.gstin) || company.state || ''} disabled={!!gstState(company.gstin)} onChange={(e) => setCompany({ ...company, state: e.target.value })}><option value="">Choose state</option>{Object.entries(GST_STATES).map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select> : k === 'gstin' || k === 'pan' ? <TaxIdInput kind={k} value={company[k] || ''} onChange={(v) => setCompany({ ...company, [k]: v })} /> : <input value={company[k] || ''} onChange={(e) => setCompany({ ...company, [k]: e.target.value })} />}</label>)}
+            <p className="muted">Printed on quotations and invoices. GST is charged on quotations, invoices and bills only once your GSTIN is saved here.</p>
+            {COMPANY.map(([k, l]) => <label key={k}>{l}{k === 'state' ? <select value={gstState(company.gstin) || company.state || ''} disabled={!!gstState(company.gstin)} onChange={(e) => setCompany({ ...company, state: e.target.value })}><option value="">Choose state</option>{Object.entries(GST_STATES).sort((a, b) => a[1].localeCompare(b[1])).map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select> : k === 'gstin' || k === 'pan' ? <TaxIdInput kind={k} value={company[k] || ''} onChange={(v) => setCompany({ ...company, [k]: v })} /> : <input value={company[k] || ''} onChange={(e) => setCompany({ ...company, [k]: e.target.value })} />}</label>)}
             <button className="b primary">Save</button>
           </form>
         )}
@@ -294,6 +295,13 @@ export function Settings({ onSignOut }) {
             </form>
           )}
           {MANAGERS.includes(user.role) && <Connections />}
+          {MANAGERS.includes(user.role) && (
+            <section className="card">
+              <h2>Sample records</h2>
+              <p className="muted">Sample customers, enquiries, items, a quotation and a task help you see how things fit together. Add them from any empty list, and remove them here when you are ready to start.</p>
+              <button className="b ghost danger" onClick={() => window.confirm('Remove all sample records? Records you added yourself are not touched.') && api('x/sample-data', { method: 'POST', body: { remove: true } }).then((r) => toast(r.removed ? `${r.removed} sample records removed` : 'There are no sample records')).catch((e) => toast(e.message, true))}>Remove sample records</button>
+            </section>
+          )}
           <TwoFactor />
           <form className="card" onSubmit={submit(() => { send('auth/password', pass, 'Password changed'); setPass({ current: '', next: '' }); })}>
             <h2>My password</h2>

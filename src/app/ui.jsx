@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { api, useAdmin, useLoad, label, phoneDigits, fill, BUILTIN_TEMPLATES, recordTitle, RESOURCES } from './lib';
 import { cleanId, idProblem } from '../../shared/taxids.js';
+import { MAX_LENGTH } from '../../shared/schema.js';
 
 const PATHS = {
   home: 'M3 11 12 3l9 8M5 10v10h5v-6h4v6h5V10',
@@ -98,7 +99,7 @@ function Items({ columns, value, onChange, disabled }) {
               ) : c.type === 'checkbox' ? (
                 <input type="checkbox" checked={!!row[c.key]} disabled={disabled} onChange={(e) => set(i, c.key, e.target.checked)} />
               ) : (
-                <input type={c.type} min={c.type === 'number' ? 0 : undefined} step="any" disabled={disabled} value={row[c.key] ?? ''} onChange={(e) => set(i, c.key, e.target.value)} />
+                <input type={c.type} min={c.type === 'number' ? 0 : undefined} step="any" autoComplete="off" maxLength={c.type === 'number' ? undefined : MAX_LENGTH.text} disabled={disabled} value={row[c.key] ?? ''} onChange={(e) => set(i, c.key, e.target.value)} />
               )}
             </label>
           ))}
@@ -130,10 +131,14 @@ export function Field({ field, value, onChange, disabled }) {
   const id = useId();
   const { users } = useAdmin();
   const off = disabled || field.readOnly;
-  const common = { id, disabled: off, required: field.required, value: value ?? '', onChange: (e) => onChange(e.target.value) };
+  // Browsers offer whatever was typed into "similar" boxes before; only phone and email boxes get suggestions, and only of their own kind.
+  const autoComplete = { phone: 'tel', email: 'email' }[field.type] || 'off';
+  const common = { id, name: field.name, autoComplete, disabled: off, required: field.required, value: value ?? '', onChange: (e) => onChange(e.target.value) };
   let input;
   switch (field.type) {
-    case 'textarea': input = <textarea rows="3" {...common} />; break;
+    case 'textarea': input = <textarea rows="3" maxLength={MAX_LENGTH.textarea} {...common} />; break;
+    case 'phone': input = <input type="tel" inputMode="tel" maxLength={MAX_LENGTH.phone} pattern="\+?[0-9 \(\)\-]{6,20}" title="Digits only, with an optional + and spaces" placeholder="98765 43210" {...common} onChange={(e) => onChange(e.target.value.replace(/[^0-9+ ()-]/g, ''))} />; break;
+    case 'digits': input = <input type="text" inputMode="numeric" maxLength={field.length ? field.length + 3 : 20} pattern={field.length ? `[0-9 \\-]{${field.length},${field.length + 3}}` : '[0-9 \\-]+'} title={field.length ? `${field.length} digits` : 'Digits only'} placeholder={field.length ? '0'.repeat(field.length) : ''} {...common} onChange={(e) => onChange(e.target.value.replace(/[^0-9 -]/g, ''))} />; break;
     case 'select': input = <select {...common}>{!field.default && <option value="">Choose</option>}{field.options.map((o) => <option key={o} value={o}>{label(o)}</option>)}</select>; break;
     case 'user': input = <select {...common}><option value="">Unassigned</option>{users.filter((u) => u.active || u.id === value).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>; break;
     case 'ref': input = <RefSelect id={id} to={field.to} value={value} onChange={onChange} required={field.required} disabled={off} />; break;
@@ -142,8 +147,8 @@ export function Field({ field, value, onChange, disabled }) {
     case 'items': input = <Items columns={field.columns} value={value} onChange={onChange} disabled={off} />; break;
     case 'gstin': case 'pan': input = <TaxIdInput kind={field.type} {...common} onChange={onChange} />; break;
     default: {
-      const type = { number: 'number', money: 'number', date: 'date', time: 'time', email: 'email', phone: 'tel' }[field.type] || 'text';
-      input = <input type={type} min={type === 'number' ? 0 : undefined} step={type === 'number' ? 'any' : undefined} {...common} />;
+      const type = { number: 'number', money: 'number', date: 'date', time: 'time', email: 'email' }[field.type] || 'text';
+      input = <input type={type} min={type === 'number' ? 0 : undefined} step={type === 'number' ? 'any' : undefined} maxLength={MAX_LENGTH[field.type] || (type === 'text' ? MAX_LENGTH.text : undefined)} {...common} />;
     }
   }
   const wide = ['textarea', 'items', 'lines'].includes(field.type);

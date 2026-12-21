@@ -5,11 +5,12 @@ import { json, fail, now, uid, randomToken, sha256, hashPassword, verifyPassword
 import { audit, loadPricing, store } from './store.js';
 import { todayIST } from '../shared/money.js';
 import { newSecret, checkTotp, otpauthUrl } from './totp.js';
+import { emailOn, sendEmail } from './integrations.js';
 
 const TTL = 60 * 60 * 24 * 14;
 const COOKIE = 'orv_session';
 const mfaOf = (u) => { try { return JSON.parse(u.mfa || '{}'); } catch { return {}; } };
-const pub = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, active: !!u.active, twoFactor: !!mfaOf(u).on });
+const pub = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, active: !!u.active, twoFactor: !!mfaOf(u).on, emailVerified: !!u.verified_at });
 
 /** A second-step code: the authenticator's 6 digits (each step used once) or an unused recovery code. */
 async function secondStep(db, user, code) {
@@ -98,6 +99,20 @@ async function createOrg(db, { company, industry, platform = false, trialDays = 
   return { org, user };
 }
 
+/** Emails a link that confirms the address belongs to this person. Does nothing when email is not set up. */
+async function sendVerification(env, user, request) {
+  if (!emailOn(env)) return false;
+  const token = randomToken();
+  await env.db.run('DELETE FROM verifications WHERE user_id = ?', user.id);
+  await env.db.run('INSERT INTO verifications (token_hash, user_id, expires_at) VALUES (?,?,?)', await sha256(token), user.id, Math.floor(Date.now() / 1000) + 3 * 86400);
+  const site = (env.SITE_URL || new URL(request.url).origin).replace(/\/$/, '');
+  return sendEmail(env, {
+    to: user.email,
+    subject: 'Confirm your email for Orvanta',
+    text: `Hi ${user.name},\n\nPlease confirm this is your email address, so we can send you password resets and your morning list:\n${site}/verify?token=${token}\n\nThe link works for 3 days. If you did not sign up for Orvanta, ignore this email.\n\nOrvanta`,
+  });
+}
+
 export async function platformOrg(db) {
   return db.one('SELECT * FROM orgs WHERE is_platform = 1 LIMIT 1');
 }
@@ -135,7 +150,30 @@ export async function authRoutes(request, env, action) {
         interest: INDUSTRIES[org.industry].name, stage: 'discovery', source: 'website', priority: 'hot', nextFollowUp: todayIST(),
       }, null);
     }
+    await sendVerification(env, user, request).catch((e) => console.error('[verify] send failed', e));
     return startSession(request, db, user);
+  }
+
+  // Confirm an email address from the link we sent; works signed in or not.
+  if (action === 'verify') {
+    const token = String(body.token || '');
+    const row = /^[a-f0-9]{64}$/.test(token) && await db.one('SELECT * FROM verifications WHERE token_hash = ? AND expires_at > ?', await sha256(token), Math.floor(Date.now() / 1000));
+    if (!row) fail(400, 'This link has expired or was already used. Sign in and ask for a new one from the banner at the top.');
+    await db.run('UPDATE users SET verified_at = ? WHERE id = ?', now(), row.user_id);
+    await db.run('DELETE FROM verifications WHERE user_id = ?', row.user_id);
+    const user = await db.one('SELECT * FROM users WHERE id = ?', row.user_id);
+    await audit(db, user.org_id, user, 'update', 'users', user.id, 'Email confirmed');
+    return json({ ok: true });
+  }
+  if (action === 'verify-send') {
+    const current = await session(request, db);
+    if (!current) fail(401, 'Sign in first');
+    if (current.user.emailVerified) return json({ ok: true, already: true });
+    if (!emailOn(env)) fail(503, 'Email is not set up yet');
+    await rateLimit(db, `verify:${current.user.id}`, 3, 3600);
+    const user = await db.one('SELECT * FROM users WHERE id = ?', current.user.id);
+    await sendVerification(env, user, request);
+    return json({ ok: true });
   }
 
   if (action === 'login') {

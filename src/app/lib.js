@@ -68,6 +68,14 @@ export function toCsv(rows, columns) {
   return [columns.map((c) => cell(c.label)).join(','), ...rows.map((r) => columns.map((c) => cell(r[c.name])).join(','))].join('\r\n');
 }
 
+export function downloadBlob(name, blob) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 export function download(name, text, type = 'text/csv') {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿', text], { type }));

@@ -7,6 +7,7 @@ import { api, useAdmin, useLoad, label, day, inr, today, recordTitle, toCsv, dow
 import { I, Sheet, State, Badge, Field, ContactActions } from './ui';
 import { compressImage } from './compress';
 import { FOLIOS } from '../../shared/specialist.js';
+import { useLang } from './i18n';
 import { Receipt, Prescription, PayPicker, RecordDoc } from './Specialist';
 
 const fieldOf = (type, name) => RESOURCES[type].fields.find((f) => f.name === name);
@@ -47,13 +48,13 @@ function summarise(f, rows) {
 
 const columnLabel = (type, key) => fieldOf(type, key)?.label || { total: 'Total' }[key] || label(key);
 
-function Board({ type, items, lookups, onMove, writable }) {
+function Board({ type, items, lookups, onMove, writable, only }) {
   const navigate = useNavigate();
   const def = RESOURCES[type];
   const group = fieldOf(type, def.board);
   return (
     <div className="kanban">
-      {group.options.map((option) => {
+      {(only ? [only] : group.options).map((option) => {
         const column = items.filter((r) => (r[def.board] || group.options[0]) === option);
         const worth = column.reduce((a, r) => a + (Number(r.value ?? r.amount) || 0), 0);
         return (
@@ -110,6 +111,34 @@ function Upload({ preset, onDone, onClose }) {
   );
 }
 
+const SAMPLE_TYPES = ['customers', 'leads', 'products', 'quotations', 'tasks'];
+const IMPORTABLE = ['customers', 'products', 'leads', 'vendors'];
+
+/** An empty list explains what goes here, and offers sample records to a brand-new workspace. */
+function EmptyList({ type, def, filtered, writable, onLoaded }) {
+  const { user, toast } = useAdmin();
+  const { t } = useLang();
+  const [busy, setBusy] = useState(false);
+  if (filtered) return <div className="empty">{t('Nothing matches this search or filter.')}</div>;
+  const addSamples = async () => {
+    setBusy(true);
+    try { const r = await api('x/sample-data', { method: 'POST', body: {} }); toast(`${r.added} sample records added`); onLoaded(); } catch (e) { toast(e.message, true); } finally { setBusy(false); }
+  };
+  return (
+    <div className="empty first-run">
+      <p><b>{t('Nothing here yet.')}</b></p>
+      {writable && <p>Add your first {def.one.toLowerCase()} with <b>New {def.one.toLowerCase()}</b>{IMPORTABLE.includes(type) && MANAGERS.includes(user.role) ? <>, or bring a whole list across from Excel under <Link to="/app/x/import">Import & backup</Link></> : ''}.</p>}
+      {writable && SAMPLE_TYPES.includes(type) && MANAGERS.includes(user.role) && (
+        <>
+          <p className="muted">New here? Add a few sample customers, enquiries, items, a quotation and a task to see how everything fits together.</p>
+          <button className="b" disabled={busy} onClick={addSamples}>{busy ? 'Adding…' : t('Add sample records')}</button>
+          <p className="muted small">{t('Sample records are marked so you can remove them later from Settings.')}</p>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function RecordList() {
   const { type } = useParams();
   return Object.hasOwn(RESOURCES, type) ? <List key={type} type={type} def={RESOURCES[type]} /> : <div className="empty">Unknown section</div>;
@@ -117,6 +146,7 @@ export function RecordList() {
 
 function List({ type, def }) {
   const { user, users, toast, entitlement } = useAdmin();
+  const { t } = useLang();
   const navigate = useNavigate();
   const { data, loading, error, reload } = useLoad(`r/${type}`);
   const lookups = useLookups(type);
@@ -147,32 +177,32 @@ function List({ type, def }) {
   return (
     <>
       <div className="page-head">
-        <h1>{def.label}</h1>
+        <h1>{t(def.label)}</h1>
         <div className="head-actions">
-          {MANAGERS.includes(user.role) && entitlement.features.includes('export') && <button className="b ghost" onClick={exportCsv}>Export CSV</button>}
+          {MANAGERS.includes(user.role) && entitlement.features.includes('export') && <button className="b ghost" onClick={exportCsv}>{t('Export CSV')}</button>}
           {type === 'deadlines' && writable && <button className="b" onClick={() => { const month = window.prompt('Add the usual GST, TDS, income tax and ROC due dates for every client, based on the services on each client. Which month? (YYYY-MM)', today().slice(0, 7)); if (month) api('x/compliance-generate', { method: 'POST', body: { month } }).then((r) => { toast(r.made ? `${r.made} deadlines added for ${r.month}` : 'Nothing new to add. Tick services (GST, TDS, ITR, ROC, Audit) on each client.'); reload(); }).catch((e) => toast(e.message, true)); }}>Add the month's deadlines</button>}
           {writable && (def.upload
-            ? <button className="b primary" onClick={() => setUpload(true)}><I n="plus" /> Upload</button>
-            : <Link className="b primary" to={`/app/r/${type}/new`}><I n="plus" /> New {def.one.toLowerCase()}</Link>)}
+            ? <button className="b primary" onClick={() => setUpload(true)}><I n="plus" /> {t('Upload')}</button>
+            : <Link className="b primary" to={`/app/r/${type}/new`}><I n="plus" /> {t('New')} {t(def.one).toLowerCase()}</Link>)}
         </div>
       </div>
       <div className="toolbar">
-        <input type="search" placeholder={`Search ${def.label.toLowerCase()}…`} aria-label="Search" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input type="search" placeholder={`${t('Search')} ${t(def.label).toLowerCase()}…`} aria-label="Search" value={q} onChange={(e) => setQ(e.target.value)} />
         {statusField && (
           <select aria-label={`Filter by ${statusField.label}`} value={filter} onChange={(e) => setParam('filter', e.target.value)}>
-            <option value="">Any {statusField.label.toLowerCase()}</option>
-            {statusField.options.map((o) => <option key={o} value={o}>{label(o)}</option>)}
+            <option value="">{t('Any')} {t(statusField.label).toLowerCase()}</option>
+            {statusField.options.map((o) => <option key={o} value={o}>{t(label(o))}</option>)}
           </select>
         )}
         {def.board && (
-          <div className="seg">{['board', 'list'].map((v) => <button key={v} className={view === v ? 'on' : ''} onClick={() => setParam('view', v)}>{label(v)}</button>)}</div>
+          <div className="seg">{['board', 'list'].map((v) => <button key={v} className={view === v ? 'on' : ''} onClick={() => setParam('view', v)}>{t(label(v))}</button>)}</div>
         )}
       </div>
       <State loading={loading && !data} error={error} onRetry={reload}>
-        {def.board && view === 'board' ? <Board type={type} items={items} lookups={lookups} onMove={move} writable={writable} />
-          : !items.length ? <div className="empty">Nothing here yet.</div> : (
+        {def.board && view === 'board' ? <Board type={type} items={items} lookups={lookups} onMove={move} writable={writable} only={statusName === def.board ? filter : ''} />
+          : !items.length ? <EmptyList type={type} def={def} filtered={Boolean(filter || q)} writable={writable} onLoaded={reload} /> : (
             <ul className="rows">
-              <li className="row head" aria-hidden="true">{def.list.map((k) => <span key={k}>{columnLabel(type, k)}</span>)}<span /></li>
+              <li className="row head" aria-hidden="true">{def.list.map((k) => <span key={k}>{t(columnLabel(type, k))}</span>)}<span /></li>
               {items.map((r) => (
                 <li key={r.id} className="row" onClick={() => navigate(`/app/r/${type}/${r.id}`)}>
                   {def.list.map((k, i) => (
@@ -268,8 +298,8 @@ function Connected({ type, id, record }) {
   );
 }
 
-function Totals({ record }) {
-  const t = computeTotals(record);
+function Totals({ record, registered }) {
+  const t = computeTotals(registered ? record : { ...record, gstRate: 0, tcsRate: 0 });
   return (
     <div className="stats sticky-total" aria-live="polite">
       <div><small>Subtotal</small><b>{inr(t.subtotal)}</b></div>
@@ -360,6 +390,8 @@ function Detail({ type, id, def }) {
     toast(revoke ? 'Link switched off' : 'Client link ready');
   });
 
+  const registered = Boolean(org.company?.gstin);
+  const noGst = def.shareable && !registered;
   const rule = FOLIOS[org.industry];
   const billable = !isNew && rule?.type === type && !form.billId && form.status !== 'cancelled';
   const openFolio = () => run(async () => {
@@ -425,9 +457,11 @@ function Detail({ type, id, def }) {
 
       <form className="card" onSubmit={save}>
         <fieldset className="fields" disabled={!writable}>
-          {def.fields.filter((f) => !(isNew && f.readOnly)).map((f) => <Field key={f.name} field={f} value={form[f.name]} onChange={(v) => set(f.name, v)} disabled={!writable} />)}
+          {def.fields.filter((f) => !(isNew && f.readOnly)).map((f) => (noGst && ['gstRate', 'tcsRate'].includes(f.name)
+            ? <Field key={f.name} field={{ ...f, help: <>No GST is charged until your GSTIN is added in <Link to="/app/settings">Settings</Link>. A business that is not registered for GST cannot charge it.</> }} value={0} onChange={() => {}} disabled />
+            : <Field key={f.name} field={f} value={form[f.name]} onChange={(v) => set(f.name, v)} disabled={!writable} />))}
         </fieldset>
-        {['quotations', 'invoices'].includes(type) && <Totals record={form} />}
+        {['quotations', 'invoices'].includes(type) && <Totals record={form} registered={registered} />}
         {writable && (
           <div className="save-bar">
             <button className="b primary" disabled={busy || (!dirty && !isNew)}>{busy ? 'Saving…' : isNew ? `Create ${def.one.toLowerCase()}` : 'Save changes'}</button>

@@ -159,7 +159,7 @@ test('email: forgot-password link resets the password; daily job sends trial and
   const a = await app({ RESEND_API_KEY: 're_test', EMAIL_FROM: 'Orvanta <hi@orvanta.test>', CRON_SECRET: 'cron' });
   const t = await a.tenant('retail', 'reset@t.test');
   await a.client().ok('POST', 'auth/forgot', { email: 'reset@t.test' });
-  const mail = a.sent.find((s) => s.url.includes('resend'));
+  const mail = a.sent.find((s) => s.url.includes('resend') && /Reset/.test(s.body.subject));
   assert.deepEqual(mail.body.to, ['reset@t.test']);
   const token = mail.body.text.match(/token=([a-f0-9]{64})/)[1];
   await a.client().ok('POST', 'auth/reset', { token, password: 'a-brand-new-password' });

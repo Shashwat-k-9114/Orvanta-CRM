@@ -3,8 +3,8 @@ import { INDUSTRIES } from './industries.js';
 import { STOCK_DEFAULT, STOCK_KEYS, STOCK_MODULES } from './specialist.js';
 import { cleanId, idProblem, GST_STATES } from './taxids.js';
 
-/** Place of supply choices, e.g. "27-Maharashtra". */
-export const STATE_OPTIONS = Object.entries(GST_STATES).map(([code, name]) => `${code}-${name}`);
+/** Place of supply choices, e.g. "27-Maharashtra", in alphabetical order of state name. */
+export const STATE_OPTIONS = Object.entries(GST_STATES).sort((a, b) => a[1].localeCompare(b[1])).map(([code, name]) => `${code}-${name}`);
 
 export const ROLES = ['owner', 'manager', 'sales', 'operations', 'accounts'];
 export const MANAGERS = ['owner', 'manager'];
@@ -21,9 +21,21 @@ const GROUPS = {
 const human = (s) => s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase()).replace(/ Id$/, '');
 const TYPES = { t: 'text', ta: 'textarea', p: 'phone', e: 'email', n: 'number', m: 'money', d: 'date', tm: 'time', b: 'boolean', u: 'user', l: 'lines', gst: 'gstin', pan: 'pan' };
 
+/** Longest text a field takes, so a typo or a paste cannot fill the screen. */
+export const MAX_LENGTH = { text: 200, textarea: 5000, phone: 20, email: 120 };
+
+/** A phone number: digits with an optional +, spaces, brackets or dashes, and 6 to 15 digits in all. */
+export const phoneProblem = (v) => {
+  const s = String(v ?? '').trim();
+  if (!/^\+?[0-9 ()-]+$/.test(s)) return 'can only have digits, spaces and a leading +';
+  const n = s.replace(/\D/g, '').length;
+  return n < 6 || n > 15 ? 'must have 6 to 15 digits' : '';
+};
+
 /**
  * Compact field notation: "name:type[*][=default] Label".
- * type is t, ta, p, e, n, m, d, tm, b, u, l, gst (GSTIN), pan, "a|b|c" for a choice, or ">resource" for a link.
+ * type is t, ta, p, e, n, m, d, tm, b, u, l, gst (GSTIN), pan, #N (exactly N digits, e.g. #14 for ABHA),
+ * "a|b|c" for a choice, or ">resource" for a link.
  */
 export function field(spec) {
   const [head, ...rest] = spec.split(' ');
@@ -31,6 +43,7 @@ export function field(spec) {
   const label = rest.join(' ') || human(name.replace(/Id$/, ''));
   const out = { name, label, type: TYPES[rawType] || 'text' };
   if (rawType.startsWith('>')) Object.assign(out, { type: 'ref', to: rawType.slice(1) });
+  else if (rawType.startsWith('#')) Object.assign(out, { type: 'digits', length: Number(rawType.slice(1)) || undefined });
   else if (rawType.includes('|')) Object.assign(out, { type: 'select', options: rawType.split('|') });
   if (required) out.required = true;
   if (def !== undefined) out.default = out.type === 'number' ? Number(def) : def;
@@ -91,7 +104,7 @@ function core(pack) {
     ], { number: 'OR', list: ['number', 'title', 'customerId', 'status', 'amount'], board: 'status', group: 'Operations' }),
     products: res(t.products[0], t.products[1], 'file', 'all', 'ops', [
       field('name:t*'), field('sku SKU / code'), field('barcode'), field('vendorId:>vendors Usual supplier'), field('category'), field('price:m Selling price'), field('cost:m Cost price'),
-      field('stock:n In stock'), field('reorderLevel:n Reorder level'), field('unit'), field('expiry:d Expiry'), field('hsn HSN / SAC code'), field('gstRate:n GST %'), field('notes:ta'),
+      { ...field('stock:n In stock'), help: 'For goods, enter how many you have: the billing counter will not sell more than this. Leave blank for services.' }, field('reorderLevel:n Reorder level'), field('unit'), field('expiry:d Expiry'), field('hsn HSN / SAC code'), field('gstRate:n GST %'), field('notes:ta'),
     ], { list: ['name', 'sku', 'price', 'stock'], group: 'Operations' }),
     vendors: res('Suppliers', 'Supplier', 'truck', 'all', 'ops', [
       field('name:t*'), field('category'), field('phone:p'), field('email:e'), field('city'), field('gstin:gst GSTIN'), field('terms:ta Rates & terms'),
@@ -202,7 +215,14 @@ export function validate(def, input, { partial = false } = {}) {
     } else {
       if (typeof v !== 'string' && typeof v !== 'number') return { error: `${f.label} is invalid` };
       v = String(v).trim();
-      if (v.length > (f.type === 'textarea' ? 10000 : 500)) return { error: `${f.label} is too long` };
+      const max = f.type === 'textarea' ? 10000 : f.type === 'phone' ? MAX_LENGTH.phone : 500;
+      if (v.length > max) return { error: `${f.label} is too long (up to ${max} characters)` };
+      if (f.type === 'phone') { const problem = phoneProblem(v); if (problem) return { error: `${f.label} ${problem}` }; }
+      if (f.type === 'digits') {
+        v = v.replace(/[\s-]/g, '');
+        if (!/^\d+$/.test(v)) return { error: `${f.label} can only have digits` };
+        if (f.length && v.length !== f.length) return { error: `${f.label} must be ${f.length} digits` };
+      }
       if (f.type === 'select' && !f.options.includes(v)) return { error: `${f.label}: unknown option` };
       if (f.type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return { error: `${f.label} must be a date` };
       if (f.type === 'time' && !/^\d{2}:\d{2}$/.test(v)) return { error: `${f.label} must be a time` };
@@ -211,4 +231,54 @@ export function validate(def, input, { partial = false } = {}) {
     data[f.name] = v;
   }
   return { data };
+}
+
+const pad = (n) => String(n).padStart(2, '0');
+/** A date typed the Indian way (31-12-2026, 31/12/26, 31.12.2026), ISO, or an Excel serial number, as YYYY-MM-DD. */
+export function parseDate(v) {
+  if (v === undefined || v === null || v === '') return v;
+  if (typeof v === 'number' || /^\d{5}(\.\d+)?$/.test(String(v).trim())) {
+    const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(Number(v)) * 86400000);
+    return d.toISOString().slice(0, 10);
+  }
+  const s = String(v).trim();
+  let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (m) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
+  m = s.match(/^(\d{1,2})[-/. ](\d{1,2}|[A-Za-z]{3,9})[-/. ,]+(\d{2,4})$/);
+  if (m) {
+    const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+    const mon = /^\d+$/.test(m[2]) ? Number(m[2]) : months.indexOf(m[2].slice(0, 3).toLowerCase()) + 1;
+    const year = m[3].length === 2 ? 2000 + Number(m[3]) - (Number(m[3]) > 50 ? 100 : 0) : Number(m[3]);
+    const out = `${year}-${pad(mon)}-${pad(m[1])}`;
+    const check = new Date(`${out}T00:00:00Z`);
+    if (mon >= 1 && !Number.isNaN(check) && check.toISOString().slice(0, 10) === out) return out;
+  }
+  return s;
+}
+
+const loose = (v) => String(v).toLowerCase().replace(/[^a-z0-9]/g, '');
+/** Match what someone typed in a spreadsheet to one of a field's choices: by value, label, state name or GST code. */
+export function matchOption(f, v) {
+  const s = String(v).trim();
+  if (f.options.includes(s)) return s;
+  const want = loose(s);
+  if (!want) return s;
+  const hit = f.options.find((o) => loose(o) === want || loose(o.replace(/^\d\d-/, '')) === want || (/^\d{1,2}$/.test(s) && o.startsWith(`${pad(s)}-`)));
+  return hit || s;
+}
+
+/** Tidy one row from a spreadsheet before it is validated: dates, choices, yes/no and amounts written with commas or ₹. */
+export function coerceRow(def, row) {
+  const out = { ...row };
+  for (const f of def.fields) {
+    const v = out[f.name];
+    if (v === undefined || v === null || v === '') continue;
+    if (f.type === 'date') out[f.name] = parseDate(v);
+    else if (f.type === 'select') out[f.name] = matchOption(f, v);
+    else if (f.type === 'boolean') out[f.name] = /^(y|yes|true|1|haan|ha)$/i.test(String(v).trim());
+    else if ((f.type === 'number' || f.type === 'money') && typeof v === 'string') out[f.name] = v.replace(/[₹,\s]/g, '').replace(/^rs\.?/i, '');
+    else if (f.type === 'lines' && typeof v === 'string') out[f.name] = v.split(/[;\n]/).map((x) => x.trim()).filter(Boolean);
+    else if (typeof v === 'number' && !['number', 'money'].includes(f.type)) out[f.name] = String(v);
+  }
+  return out;
 }

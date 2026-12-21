@@ -1,5 +1,5 @@
 // Specialist operations: billing, stock, table orders, folios, production and fees.
-import { validate, can, MANAGERS } from '../shared/schema.js';
+import { validate, can, MANAGERS, coerceRow } from '../shared/schema.js';
 import { INDUSTRIES } from '../shared/industries.js';
 import { APPS, FOLIOS, appsFor, stockOn } from '../shared/specialist.js';
 import { entitlement, READ_ONLY_MESSAGE } from '../shared/pricing.js';
@@ -7,6 +7,7 @@ import { todayIST, round2, discountAmount } from '../shared/money.js';
 import { json, fail, readJson, uid, now } from './util.js';
 import { store, loadPricing, audit } from './store.js';
 import { OPS } from './ops.js';
+import { NAMES as SAMPLE_NAMES, ITEMS as SAMPLE_ITEMS } from '../shared/sandbox.js';
 
 const MODES = ['cash', 'upi', 'card', 'bank-transfer', 'credit'];
 const num = (v, name, { min = 0, max = 1e9 } = {}) => {
@@ -359,6 +360,48 @@ Object.assign(HANDLERS, {
   }],
 });
 
+/* ---------- sample records for a first look ---------- */
+
+const SAMPLE_TYPES = ['customers', 'leads', 'products', 'quotations', 'tasks'];
+Object.assign(HANDLERS, {
+  'sample-data': [null, async ({ api, user, body }) => {
+    if (!MANAGERS.includes(user.role)) fail(403, 'Only the owner or a manager can add or remove sample records');
+    const existing = [];
+    for (const t of SAMPLE_TYPES) if (api.schema[t]) existing.push(...(await api.list(t)).filter((r) => r.sample).map((r) => [t, r.id]));
+    if (body.remove) {
+      for (const [t, id] of existing) await api.remove(t, id, user);
+      return { removed: existing.length };
+    }
+    if (existing.length) fail(409, 'Sample records are already in your workspace');
+    const names = SAMPLE_NAMES.slice(0, 6);
+    const items = SAMPLE_ITEMS[api.org.industry] || SAMPLE_ITEMS.general;
+    const stages = api.schema.leads.fields.find((f) => f.name === 'stage').options;
+    const day = (n) => todayIST(new Date(Date.now() + n * 86400000));
+    const phone = (i) => `98100 0000${i}`;
+    const made = [];
+    const customers = [];
+    for (let i = 0; i < 3; i += 1) {
+      const c = await api.create('customers', { name: names[i], phone: phone(i), city: ['Delhi', 'Pune', 'Jaipur'][i], notes: 'Sample record', sample: true }, user);
+      customers.push(c); made.push(c);
+    }
+    for (let i = 0; i < 3; i += 1) {
+      made.push(await api.create('leads', {
+        name: names[3 + i], phone: phone(3 + i), stage: stages[Math.min(i, stages.length - 1)], priority: ['hot', 'warm', 'cold'][i], source: ['whatsapp', 'website', 'referral'][i],
+        interest: items[i % items.length][0], value: items[i % items.length][1], nextFollowUp: day(i), assignee: user.id, message: 'Sample record', sample: true,
+      }, user));
+    }
+    if (api.schema.products) {
+      for (const [i, [name, price]] of items.slice(0, 3).entries()) made.push(await api.create('products', { name, price, ...(i === 0 && { stock: 20, reorderLevel: 5 }), notes: 'Sample record', sample: true }, user));
+    }
+    made.push(await api.create('quotations', {
+      title: `${items[0][0]} for ${customers[0].name}`, customerId: customers[0].id, status: 'draft', validUntil: day(14),
+      items: [{ desc: items[0][0], qty: 1, price: items[0][1] }, { desc: items[1][0], qty: 2, price: items[1][1] }], discountType: 'amount', discount: 0, gstRate: JSON.parse(api.org.settings).company?.gstin ? 18 : 0, supplyType: 'intra', terms: 'Sample record', sample: true,
+    }, user));
+    made.push(await api.create('tasks', { title: `Call ${customers[1].name} about the quotation`, due: day(1), status: 'open', assignee: user.id, priority: 'high', customerId: customers[1].id, notes: 'Sample record', sample: true }, user));
+    return { added: made.length };
+  }],
+});
+
 export async function actionRoutes(request, env, { user, org }, name) {
   if (!Object.hasOwn(HANDLERS, name)) fail(404, 'Unknown action');
   const [app, run] = HANDLERS[name];
@@ -379,7 +422,7 @@ export async function importRecords(request, env, { user, org }, type) {
   const good = [];
   const errors = [];
   rows.forEach((row, i) => {
-    const { data, error } = validate(api.schema[type], row);
+    const { data, error } = validate(api.schema[type], coerceRow(api.schema[type], row));
     if (error) errors.push(`Row ${i + 2}: ${error}`); else good.push(data);
   });
   const { records, readOnly } = entitlement(org, await loadPricing(env.db));

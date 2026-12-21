@@ -124,7 +124,7 @@ test('clinic: vitals and medicines on visits; walk-ins get tokens without clashi
   const a = await app();
   const t = await a.tenant('clinic');
   const p = await t.ok('POST', 'r/customers', { name: 'Asha Rao', phone: '9000000002', abha: '12-3456-7890-1234' });
-  assert.equal(p.abha, '12-3456-7890-1234');
+  assert.equal(p.abha, '12345678901234');
   await t.ok('POST', 'r/appointments', { customerId: p.id, doctor: 'Dr Mehta', date: todayIST(), start: '10:00', end: '10:15', status: 'booked' });
   const w = await t.ok('POST', 'r/customers', { name: 'Walk In', phone: '9000000003' });
   const walk = await t.ok('POST', 'r/appointments', { customerId: w.id, doctor: 'Dr Mehta', date: todayIST(), start: '10:05', end: '10:15', status: 'arrived', token: 1, walkIn: true, arrivedAt: new Date().toISOString() });

@@ -27,7 +27,7 @@ function Menu() {
       <NavLink to="/app/numbers" className="side-link"><I n="chart" /> {t('Numbers')}</NavLink>
       {org.isPlatform && MANAGERS.includes(user.role) && <NavLink to="/app/platform" className="side-link"><I n="chart" /> {t('Platform console')}</NavLink>}
       <h3>{t('Work')}</h3>
-      {appsFor(INDUSTRIES[org.industry], org.modules?.stock).filter((a) => APPS[a].roles.includes(user.role)).map((a) => <NavLink key={a} to={`/app/x/${a}`} className="side-link"><I n={APPS[a].icon} /> {APPS[a].label}</NavLink>)}
+      {appsFor(INDUSTRIES[org.industry], org.modules?.stock).filter((a) => APPS[a].roles.includes(user.role)).map((a) => <NavLink key={a} to={`/app/x/${a}`} className="side-link"><I n={APPS[a].icon} /> {t(APPS[a].label)}</NavLink>)}
       {Object.values(RESOURCES).some((d) => d.clash && !d.clash.weekly) && <NavLink to="/app/x/schedule" className="side-link"><I n="calendar" /> {t(RESOURCES.stays ? 'Room calendar' : 'Day view')}</NavLink>}
       <NavLink to="/app/x/report" className="side-link"><I n="chart" /> {t('Day report')}</NavLink>
       {MANAGERS.includes(user.role) && <NavLink to="/app/x/import" className="side-link"><I n="up" /> {t('Import & backup')}</NavLink>}
@@ -37,7 +37,7 @@ function Menu() {
         return items.length ? (
           <div key={group}>
             <h3>{t(GROUP_TITLES[group] || group)}</h3>
-            {items.map(([key, d]) => <NavLink key={key} to={`/app/r/${key}`} className="side-link"><I n={d.icon} /> {d.label}</NavLink>)}
+            {items.map(([key, d]) => <NavLink key={key} to={`/app/r/${key}`} className="side-link"><I n={d.icon} /> {t(d.label)}</NavLink>)}
           </div>
         ) : null;
       })}
@@ -75,6 +75,20 @@ function GlobalSearch() {
 }
 
 /** Trial days left, a lapsed payment, or read-only access, on every screen. */
+/** Asks a new account to confirm its email, when the platform can send email. */
+function EmailBanner() {
+  const { user, email, toast } = useAdmin();
+  const [sent, setSent] = useState(false);
+  if (!email || user.emailVerified) return null;
+  const send = () => api('auth/verify-send', { method: 'POST', body: {} }).then(() => { setSent(true); toast(`Link sent to ${user.email}`); }).catch((e) => toast(e.message, true));
+  return (
+    <div className="plan-banner" role="status">
+      <span>Please confirm your email: open the link we sent to <b>{user.email}</b>. It lets us send password resets to you.</span>
+      <button className="b" disabled={sent} onClick={send}>{sent ? 'Sent' : 'Send the link again'}</button>
+    </div>
+  );
+}
+
 function PlanBanner() {
   const { entitlement: e, org } = useAdmin();
   if (org.isPlatform) return null;
@@ -124,6 +138,7 @@ function Shell({ signOut }) {
         <header className="topbar"><GlobalSearch /><Link to="/app/settings" className="avatar" aria-label="Settings">{user.name[0]}</Link></header>
         <main className="content">
           <PlanBanner />
+          <EmailBanner />
           <ScreenGuard path={pathname}>
           <Routes>
             <Route index element={<Today />} />
@@ -144,7 +159,7 @@ function Shell({ signOut }) {
       </div>
       <nav className="tabbar" aria-label="Quick navigation">
         <NavLink to="/app" end><I n="home" /><span>{t('Today')}</span></NavLink>
-        <NavLink to="/app/r/leads"><I n="inbox" /><span>{RESOURCES.leads.label.split(' ')[0]}</span></NavLink>
+        <NavLink to="/app/r/leads"><I n="inbox" /><span>{t(RESOURCES.leads.label).split(' ')[0]}</span></NavLink>
         <button className="fab" onClick={() => setAdd(true)} aria-label="Create new"><I n="plus" /></button>
         {(() => {
           // The fourth tab is the screen this trade uses all day.
@@ -152,7 +167,7 @@ function Shell({ signOut }) {
           const [to, icon, text] = RESOURCES.stays ? ['/app/x/schedule', 'calendar', 'Calendar']
             : app ? [`/app/x/${app}`, APPS[app].icon, { counter: 'Billing', kitchen: 'Tables', production: 'Production', fees: 'Fees', stock: 'Stock', inventory: 'Stock', field: 'Field', attendance: 'Register', exams: 'Marks', classes: 'Classes' }[app]]
               : ['/app/r/orders', 'case', RESOURCES.orders.label.split(' ')[0]];
-          return <NavLink to={to}><I n={icon} /><span>{text}</span></NavLink>;
+          return <NavLink to={to}><I n={icon} /><span>{t(text)}</span></NavLink>;
         })()}
         <button onClick={() => setMenu(true)}><I n="menu" /><span>{t('Menu')}</span></button>
       </nav>
@@ -160,7 +175,7 @@ function Shell({ signOut }) {
       {menu && <Sheet title={t('Menu')} onClose={() => setMenu(false)}><div className="sheet-menu" onClick={(e) => e.target.closest('a') && setMenu(false)}><Menu /></div></Sheet>}
       {add && (
         <Sheet title={t('Create new')} onClose={() => setAdd(false)}>
-          <div className="quick">{quick.map((t) => <Link key={t} to={`/app/r/${t}/new`} onClick={() => setAdd(false)}><I n={RESOURCES[t].icon} />{RESOURCES[t].one}</Link>)}</div>
+          <div className="quick">{quick.map((k) => <Link key={k} to={`/app/r/${k}/new`} onClick={() => setAdd(false)}><I n={RESOURCES[k].icon} />{t(RESOURCES[k].one)}</Link>)}</div>
         </Sheet>
       )}
     </div>
