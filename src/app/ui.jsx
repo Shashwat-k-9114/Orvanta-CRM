@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { api, useAdmin, useLoad, label, phoneDigits, fill, BUILTIN_TEMPLATES, recordTitle, RESOURCES } from './lib';
+import { api, useAdmin, useLoad, label, region, phoneDigits, fill, BUILTIN_TEMPLATES, recordTitle, RESOURCES } from './lib';
+import { lower } from '../i18n/index.js';
 import { cleanId, idProblem } from '../../shared/taxids.js';
 import { MAX_LENGTH } from '../../shared/schema.js';
 
@@ -23,6 +24,7 @@ const PATHS = {
   gear: 'M12 9a3 3 0 100 6 3 3 0 000-6zm0-6v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6l2.1 2.1m0-12.8l-2.1 2.1m-8.6 8.6l-2.1 2.1',
   plus: 'M12 5v14M5 12h14',
   menu: 'M4 6h16M4 12h16M4 18h16',
+  fold: 'M7 10l5 5 5-5',
   search: 'M11 4a7 7 0 100 14 7 7 0 000-14zm5 12l5 5',
   phone: 'M5 3h4l2 5-3 2a11 11 0 006 6l2-3 5 2v4a2 2 0 01-2 2C10 21 3 14 3 5a2 2 0 012-2z',
   mail: 'M3 5h18v14H3zM3 7l9 7 9-7',
@@ -68,17 +70,17 @@ function RefSelect({ id, to, value, onChange, required, disabled }) {
   return (
     <>
     <select id={id} value={value || ''} required={required} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-      <option value="" disabled={required}>{required ? `Choose ${RESOURCES[to]?.one?.toLowerCase() || 'one'}…` : 'None'}</option>
+      <option value="" disabled={required}>{required ? `Choose ${lower(RESOURCES[to]?.one || 'item')}…` : 'None'}</option>
       {value && !items.some((i) => i.id === value) && <option value={value}>(current)</option>}
       {items.map((i) => <option key={i.id} value={i.id}>{recordTitle(to, i)}{i.number && RESOURCES[to].title !== 'number' ? ` (${i.number})` : ''}{i.phone ? ` · ${i.phone}` : ''}</option>)}
     </select>
-    {required && data && !items.length && RESOURCES[to] && <small className="hint">No {RESOURCES[to].label.toLowerCase()} yet. <a href={`/app/r/${to}/new`}>Add one first</a>.</small>}
+    {required && data && !items.length && RESOURCES[to] && <small className="hint">No {lower(RESOURCES[to].label)} yet. <a href={`/app/r/${to}/new`}>Add one first</a>.</small>}
     </>
   );
 }
 
 export const Lines = ({ id, value, onChange, rows = 4 }) => (
-  <textarea id={id} rows={rows} value={(value || []).join('\n')} placeholder="One per line"
+  <textarea autoComplete="off" id={id} rows={rows} value={(value || []).join('\n')} placeholder="One per line"
     onChange={(e) => onChange(e.target.value.split('\n'))} />
 );
 
@@ -137,7 +139,7 @@ export function Field({ field, value, onChange, disabled }) {
   let input;
   switch (field.type) {
     case 'textarea': input = <textarea rows="3" maxLength={MAX_LENGTH.textarea} {...common} />; break;
-    case 'phone': input = <input type="tel" inputMode="tel" maxLength={MAX_LENGTH.phone} pattern="\+?[0-9 \(\)\-]{6,20}" title="Digits only, with an optional + and spaces" placeholder="98765 43210" {...common} onChange={(e) => onChange(e.target.value.replace(/[^0-9+ ()-]/g, ''))} />; break;
+    case 'phone': input = <input type="tel" inputMode="tel" maxLength={MAX_LENGTH.phone} pattern="\+?[0-9 \(\)\-]{6,20}" title="Digits only, with an optional + and spaces" placeholder={region().india ? '98765 43210' : `+${region().dial} …`} {...common} onChange={(e) => onChange(e.target.value.replace(/[^0-9+ ()-]/g, ''))} />; break;
     case 'digits': input = <input type="text" inputMode="numeric" maxLength={field.length ? field.length + 3 : 20} pattern={field.length ? `[0-9 \\-]{${field.length},${field.length + 3}}` : '[0-9 \\-]+'} title={field.length ? `${field.length} digits` : 'Digits only'} placeholder={field.length ? '0'.repeat(field.length) : ''} {...common} onChange={(e) => onChange(e.target.value.replace(/[^0-9 -]/g, ''))} />; break;
     case 'select': input = <select {...common}>{!field.default && <option value="">Choose</option>}{field.options.map((o) => <option key={o} value={o}>{label(o)}</option>)}</select>; break;
     case 'user': input = <select {...common}><option value="">Unassigned</option>{users.filter((u) => u.active || u.id === value).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>; break;
@@ -183,8 +185,8 @@ function Compose({ channel, contact, vars, links, onClose }) {
   return (
     <Sheet title={`${channel === 'whatsapp' ? 'WhatsApp' : label(channel)} ${contact.name || ''}`} onClose={onClose}>
       <div className="chips">{templates.map((t) => <button type="button" key={t.id} className="chip" onClick={() => { setText(fill(t.body, all)); if (t.subject) setSubject(fill(t.subject, all)); }}>{t.name}</button>)}</div>
-      {channel === 'email' && <label>Subject<input value={subject} onChange={(e) => setSubject(e.target.value)} /></label>}
-      <label>Message<textarea rows="7" value={text} onChange={(e) => setText(e.target.value)} /></label>
+      {channel === 'email' && <label>Subject<input autoComplete="off" value={subject} onChange={(e) => setSubject(e.target.value)} /></label>}
+      <label>Message<textarea autoComplete="off" rows="7" value={text} onChange={(e) => setText(e.target.value)} /></label>
       <a className="b primary block" href={href} target={channel === 'whatsapp' ? '_blank' : undefined} rel="noopener noreferrer" onClick={sent}>Open {channel === 'whatsapp' ? 'WhatsApp' : channel === 'sms' ? 'Messages' : 'Email'}</a>
     </Sheet>
   );

@@ -3,11 +3,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { MANAGERS } from '../../shared/schema.js';
 import { computeTotals } from '../../shared/money.js';
-import { api, useAdmin, useLoad, label, day, inr, today, recordTitle, toCsv, download, RESOURCES, can } from './lib';
+import { chargesTax } from '../../shared/region.js';
+import { api, useAdmin, useLoad, label, day, cash, today, recordTitle, toCsv, download, RESOURCES, can, showDate, showTime, region } from './lib';
 import { I, Sheet, State, Badge, Field, ContactActions } from './ui';
 import { compressImage } from './compress';
 import { FOLIOS } from '../../shared/specialist.js';
-import { useLang } from './i18n';
+import { useLang, lower } from '../i18n/index.js';
 import { Receipt, Prescription, PayPicker, RecordDoc } from './Specialist';
 
 const fieldOf = (type, name) => RESOURCES[type].fields.find((f) => f.name === name);
@@ -26,7 +27,7 @@ function Value({ type, name, record, lookups }) {
   const { users } = useAdmin();
   const f = fieldOf(type, name);
   const v = record[name];
-  if (name === 'total' || f?.type === 'money') return v === undefined || v === '' ? '' : inr(v);
+  if (name === 'total' || f?.type === 'money') return v === undefined || v === '' ? '' : cash(v);
   if (f?.type === 'ref') return recordTitle(f.to, lookups[f.to]?.find((x) => x.id === v));
   if (f?.type === 'user') return users.find((u) => u.id === v)?.name || '';
   if (f?.type === 'date') return day(v);
@@ -46,7 +47,7 @@ function summarise(f, rows) {
   return parts.filter(Boolean).join(', ') + (rows.length > 3 ? ` +${rows.length - 3} more` : '');
 }
 
-const columnLabel = (type, key) => fieldOf(type, key)?.label || { total: 'Total' }[key] || label(key);
+const columnLabel = (type, key) => fieldOf(type, key)?.label || label(key);
 
 function Board({ type, items, lookups, onMove, writable, only }) {
   const navigate = useNavigate();
@@ -59,7 +60,7 @@ function Board({ type, items, lookups, onMove, writable, only }) {
         const worth = column.reduce((a, r) => a + (Number(r.value ?? r.amount) || 0), 0);
         return (
           <section key={option} className="kcol" onDragOver={(e) => e.preventDefault()} onDrop={(e) => writable && onMove(e.dataTransfer.getData('text/plain'), option)}>
-            <h3><Badge v={option} /> <span>{column.length}{worth ? ` · ${inr(worth)}` : ''}</span></h3>
+            <h3><Badge v={option} /> <span>{column.length}{worth ? ` · ${cash(worth)}` : ''}</span></h3>
             {column.map((r) => (
               <article key={r.id} className="kcard" draggable={writable} onDragStart={(e) => e.dataTransfer.setData('text/plain', r.id)} onClick={() => navigate(`/app/r/${type}/${r.id}`)}>
                 <b><Link to={`/app/r/${type}/${r.id}`}><Value type={type} name={def.title} record={r} lookups={lookups} /></Link></b>
@@ -127,7 +128,7 @@ function EmptyList({ type, def, filtered, writable, onLoaded }) {
   return (
     <div className="empty first-run">
       <p><b>{t('Nothing here yet.')}</b></p>
-      {writable && <p>Add your first {def.one.toLowerCase()} with <b>New {def.one.toLowerCase()}</b>{IMPORTABLE.includes(type) && MANAGERS.includes(user.role) ? <>, or bring a whole list across from Excel under <Link to="/app/x/import">Import & backup</Link></> : ''}.</p>}
+      {writable && <p>Add your first {lower(def.one)} with <b>New {lower(def.one)}</b>{IMPORTABLE.includes(type) && MANAGERS.includes(user.role) ? <>, or bring a whole list across from Excel under <Link to="/app/x/import">Import & backup</Link></> : ''}.</p>}
       {writable && SAMPLE_TYPES.includes(type) && MANAGERS.includes(user.role) && (
         <>
           <p className="muted">New here? Add a few sample customers, enquiries, items, a quotation and a task to see how everything fits together.</p>
@@ -180,17 +181,17 @@ function List({ type, def }) {
         <h1>{t(def.label)}</h1>
         <div className="head-actions">
           {MANAGERS.includes(user.role) && entitlement.features.includes('export') && <button className="b ghost" onClick={exportCsv}>{t('Export CSV')}</button>}
-          {type === 'deadlines' && writable && <button className="b" onClick={() => { const month = window.prompt('Add the usual GST, TDS, income tax and ROC due dates for every client, based on the services on each client. Which month? (YYYY-MM)', today().slice(0, 7)); if (month) api('x/compliance-generate', { method: 'POST', body: { month } }).then((r) => { toast(r.made ? `${r.made} deadlines added for ${r.month}` : 'Nothing new to add. Tick services (GST, TDS, ITR, ROC, Audit) on each client.'); reload(); }).catch((e) => toast(e.message, true)); }}>Add the month's deadlines</button>}
+          {type === 'deadlines' && writable && region().india && <button className="b" onClick={() => { const month = window.prompt('Add the usual GST, TDS, income tax and ROC due dates for every client, based on the services on each client. Which month? (YYYY-MM)', today().slice(0, 7)); if (month) api('x/compliance-generate', { method: 'POST', body: { month } }).then((r) => { toast(r.made ? `${r.made} deadlines added for ${r.month}` : 'Nothing new to add. Tick services (GST, TDS, ITR, ROC, Audit) on each client.'); reload(); }).catch((e) => toast(e.message, true)); }}>Add the month's deadlines</button>}
           {writable && (def.upload
             ? <button className="b primary" onClick={() => setUpload(true)}><I n="plus" /> {t('Upload')}</button>
-            : <Link className="b primary" to={`/app/r/${type}/new`}><I n="plus" /> {t('New')} {t(def.one).toLowerCase()}</Link>)}
+            : <Link className="b primary" to={`/app/r/${type}/new`}><I n="plus" /> {t('New')} {lower(t(def.one))}</Link>)}
         </div>
       </div>
       <div className="toolbar">
-        <input type="search" placeholder={`${t('Search')} ${t(def.label).toLowerCase()}…`} aria-label="Search" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input autoComplete="off" type="search" placeholder={`${t('Search')} ${lower(t(def.label))}…`} aria-label="Search" value={q} onChange={(e) => setQ(e.target.value)} />
         {statusField && (
           <select aria-label={`Filter by ${statusField.label}`} value={filter} onChange={(e) => setParam('filter', e.target.value)}>
-            <option value="">{t('Any')} {t(statusField.label).toLowerCase()}</option>
+            <option value="">{t('Any')} {lower(t(statusField.label))}</option>
             {statusField.options.map((o) => <option key={o} value={o}>{t(label(o))}</option>)}
           </select>
         )}
@@ -238,11 +239,11 @@ function Timeline({ links }) {
       <h2>Timeline</h2>
       <form className="note-form" onSubmit={add}>
         <select aria-label="Type" value={kind} onChange={(e) => setKind(e.target.value)}>{fieldOf('activities', 'kind').options.map((o) => <option key={o} value={o}>{label(o)}</option>)}</select>
-        <input aria-label="Note" required placeholder="Add a note or log a conversation…" value={text} onChange={(e) => setText(e.target.value)} />
+        <input autoComplete="off" aria-label="Note" required placeholder="Add a note or log a conversation…" value={text} onChange={(e) => setText(e.target.value)} />
         <button className="b">Add</button>
       </form>
       <ul className="timeline">
-        {items.map((a) => <li key={a.id}><Badge v={a.kind} /> <p>{a.summary}</p><small>{new Date(a.createdAt).toLocaleString('en-IN')} {users.find((u) => u.id === a.createdBy)?.name}</small></li>)}
+        {items.map((a) => <li key={a.id}><Badge v={a.kind} /> <p>{a.summary}</p><small>{showTime(a.createdAt)} {users.find((u) => u.id === a.createdBy)?.name}</small></li>)}
         {!items.length && <li className="muted">No history yet.</li>}
       </ul>
     </section>
@@ -272,7 +273,7 @@ function Related({ type, filterKey, id, extra = {} }) {
           return (
             <li key={r.id}>
               <Link to={`/app/r/${type}/${r.id}`}>{r.number && title !== r.number ? `${r.number} · ` : ''}{title}{r.date ? ` · ${day(r.date)}` : ''}</Link>
-              <span>{value !== undefined && value !== '' && inr(value)} <Badge v={r.status || r.stage} /></span>
+              <span>{value !== undefined && value !== '' && cash(value)} <Badge v={r.status || r.stage} /></span>
             </li>
           );
         })}
@@ -302,11 +303,11 @@ function Totals({ record, registered }) {
   const t = computeTotals(registered ? record : { ...record, gstRate: 0, tcsRate: 0 });
   return (
     <div className="stats sticky-total" aria-live="polite">
-      <div><small>Subtotal</small><b>{inr(t.subtotal)}</b></div>
-      {t.discount > 0 && <div><small>Discount{t.discountPct ? ` (${t.discountPct}%)` : ''}</small><b>−{inr(t.discount)}</b></div>}
-      <div><small>GST</small><b>{inr(t.gst)}</b></div>
-      <div><small>Client total</small><b>{inr(t.total)}</b></div>
-      <div className="internal"><small>Margin (internal)</small><b className={t.margin < 0 ? 'late' : ''}>{inr(t.margin)} ({t.marginPct}%)</b></div>
+      <div><small>Subtotal</small><b>{cash(t.subtotal)}</b></div>
+      {t.discount > 0 && <div><small>Discount{t.discountPct ? ` (${t.discountPct}%)` : ''}</small><b>−{cash(t.discount)}</b></div>}
+      <div><small>{region().tax}</small><b>{cash(t.gst)}</b></div>
+      <div><small>Client total</small><b>{cash(t.total)}</b></div>
+      <div className="internal"><small>Margin (internal)</small><b className={t.margin < 0 ? 'late' : ''}>{cash(t.margin)} ({t.marginPct}%)</b></div>
     </div>
   );
 }
@@ -372,7 +373,7 @@ function Detail({ type, id, def }) {
       else setForm(saved);
     });
   };
-  const remove = () => window.confirm(`Delete this ${def.one.toLowerCase()}?`) && run(async () => {
+  const remove = () => window.confirm(`Delete this ${lower(def.one)}?`) && run(async () => {
     await api(`r/${type}/${id}`, { method: 'DELETE' });
     toast('Deleted');
     navigate(`/app/r/${type}`);
@@ -390,7 +391,7 @@ function Detail({ type, id, def }) {
     toast(revoke ? 'Link switched off' : 'Client link ready');
   });
 
-  const registered = Boolean(org.company?.gstin);
+  const registered = chargesTax(org.company, region());
   const noGst = def.shareable && !registered;
   const rule = FOLIOS[org.industry];
   const billable = !isNew && rule?.type === type && !form.billId && form.status !== 'cancelled';
@@ -412,23 +413,23 @@ function Detail({ type, id, def }) {
     <>
       <div className="page-head">
         <Link className="icon-btn" to={`/app/r/${type}`} aria-label={`Back to ${def.label}`}><I n="back" /></Link>
-        <h1>{isNew ? `New ${def.one.toLowerCase()}` : title} {!isNew && <Badge v={form.stage || form.status} />}</h1>
+        <h1>{isNew ? `New ${lower(def.one)}` : title} {!isNew && <Badge v={form.stage || form.status} />}</h1>
       </div>
 
       {!isNew && (
         <div className="record-bar">
-          {contact && <ContactActions contact={contact} links={links} vars={{ link: shareUrl, amount: form.total ? inr(form.total) : '', interest: form.interest || 'your enquiry' }} />}
+          {contact && <ContactActions contact={contact} links={links} vars={{ link: shareUrl, amount: form.total ? cash(form.total) : '', interest: form.interest || 'your enquiry' }} />}
           <div className="head-actions">
-            {type === 'leads' && <button className="b" disabled={busy} onClick={() => convert('customers')}>Convert to {RESOURCES.customers.one.toLowerCase()}</button>}
-            {type === 'quotations' && can(user.role, 'orders', 'write') && <button className="b primary" disabled={busy || dirty} onClick={() => convert('orders')}>Convert to {RESOURCES.orders.one.toLowerCase()}</button>}
+            {type === 'leads' && <button className="b" disabled={busy} onClick={() => convert('customers')}>Convert to {lower(RESOURCES.customers.one)}</button>}
+            {type === 'quotations' && can(user.role, 'orders', 'write') && <button className="b primary" disabled={busy || dirty} onClick={() => convert('orders')}>Convert to {lower(RESOURCES.orders.one)}</button>}
             {type === 'orders' && can(user.role, 'invoices', 'write') && <button className="b" disabled={busy} onClick={() => convert('invoices')}>Raise invoice</button>}
             {type === 'orders' && RESOURCES.timelog && can(user.role, 'invoices', 'write') && <button className="b" disabled={busy} onClick={() => run(async () => { const inv = await api('x/bill-time', { method: 'POST', body: { orderId: id } }); toast(`Invoice ${inv.number} raised`); navigate(`/app/r/invoices/${inv.id}`); })}>Bill unbilled hours</button>}
             {billable && <button className="b primary" disabled={busy} onClick={openFolio}>{rule.action}</button>}
             {type === 'sales' && <button className="b primary" onClick={() => setPrinting(true)}>Print receipt</button>}
-            {type === 'sales' && form.status === 'due' && ['cash', 'upi', 'card'].map((m) => <button key={m} className="b" disabled={busy} onClick={() => run(async () => { await api('x/sale-collect', { method: 'POST', body: { id, mode: m } }); reload(); toast('Payment recorded'); })}>Paid by {m === 'upi' ? 'UPI' : m}</button>)}
+            {type === 'sales' && form.status === 'due' && (region().india ? ['cash', 'upi', 'card'] : ['cash', 'card', 'bank-transfer']).map((m) => <button key={m} className="b" disabled={busy} onClick={() => run(async () => { await api('x/sale-collect', { method: 'POST', body: { id, mode: m } }); reload(); toast('Payment recorded'); })}>Paid by {lower(label(m))}</button>)}
             {type === 'sales' && form.status !== 'cancelled' && MANAGERS.includes(user.role) && <button className="b ghost danger" disabled={busy} onClick={() => { const reason = window.prompt('Why is this bill being cancelled? Stock and money will be reversed.'); if (reason) run(async () => { await api('x/sale-void', { method: 'POST', body: { id, reason } }); reload(); toast('Bill cancelled'); }); }}>Cancel bill</button>}
             {type === 'visits' && <button className="b primary" onClick={() => setPrinting(true)}>Print prescription</button>}
-            {def.doc && type !== 'visits' && <button className="b" onClick={() => setPrinting(true)}>Print {(def.doc.title || def.one).toLowerCase()}</button>}
+            {def.doc && type !== 'visits' && <button className="b" onClick={() => setPrinting(true)}>Print {lower(def.doc.title || def.one)}</button>}
             {def.upload && <a className="b primary" href={`/api/files/${id}`}>Download {form.fileName}</a>}
           </div>
         </div>
@@ -436,8 +437,8 @@ function Detail({ type, id, def }) {
 
       {type === 'rooms' && !isNew && (
         <section className="card share">
-          <p>Paste this link into Airbnb, Booking.com, MakeMyTrip or your channel manager as an imported calendar, so a booking here closes the room there.</p>
-          <input readOnly aria-label="Room calendar link" value={`${window.location.origin}/api/public/ical/${org.publicKey}/${id}.ics`} onFocus={(e) => e.target.select()} />
+          <p>Paste this link into Airbnb, Booking.com or your channel manager as an imported calendar, so a booking here closes the room there.</p>
+          <input autoComplete="off" readOnly aria-label="Room calendar link" value={`${window.location.origin}/api/public/ical/${org.publicKey}/${id}.ics`} onFocus={(e) => e.target.select()} />
           <button className="b" onClick={() => navigator.clipboard.writeText(`${window.location.origin}/api/public/ical/${org.publicKey}/${id}.ics`).then(() => toast('Link copied'))}>Copy</button>
           <button className="b" disabled={busy} onClick={() => run(async () => { const r = await api('connectors/ical/pull', { method: 'POST' }); toast(r.added ? `${r.added} booking-site reservations added` : 'Calendars are up to date'); })}>Sync booking sites now</button>
         </section>
@@ -446,7 +447,7 @@ function Detail({ type, id, def }) {
         <section className="card share">
           {shareUrl ? (
             <>
-              <input readOnly aria-label="Client link" value={shareUrl} onFocus={(e) => e.target.select()} />
+              <input autoComplete="off" readOnly aria-label="Client link" value={shareUrl} onFocus={(e) => e.target.select()} />
               <button className="b" onClick={() => navigator.clipboard.writeText(shareUrl).then(() => toast('Link copied'))}>Copy</button>
               <a className="b" href={shareUrl} target="_blank" rel="noopener noreferrer">Preview / PDF</a>
               <button className="b ghost danger" onClick={() => share(true)}>Switch off</button>
@@ -458,13 +459,13 @@ function Detail({ type, id, def }) {
       <form className="card" onSubmit={save}>
         <fieldset className="fields" disabled={!writable}>
           {def.fields.filter((f) => !(isNew && f.readOnly)).map((f) => (noGst && ['gstRate', 'tcsRate'].includes(f.name)
-            ? <Field key={f.name} field={{ ...f, help: <>No GST is charged until your GSTIN is added in <Link to="/app/settings">Settings</Link>. A business that is not registered for GST cannot charge it.</> }} value={0} onChange={() => {}} disabled />
+            ? <Field key={f.name} field={{ ...f, help: region().india ? <>No GST is charged until your GSTIN is added in <Link to="/app/settings">Settings</Link>. A business that is not registered for GST cannot charge it.</> : <>No {region().tax} is charged until you add your tax details in <Link to="/app/settings">Settings</Link>.</> }} value={0} onChange={() => {}} disabled />
             : <Field key={f.name} field={f} value={form[f.name]} onChange={(v) => set(f.name, v)} disabled={!writable} />))}
         </fieldset>
         {['quotations', 'invoices'].includes(type) && <Totals record={form} registered={registered} />}
         {writable && (
           <div className="save-bar">
-            <button className="b primary" disabled={busy || (!dirty && !isNew)}>{busy ? 'Saving…' : isNew ? `Create ${def.one.toLowerCase()}` : 'Save changes'}</button>
+            <button className="b primary" disabled={busy || (!dirty && !isNew)}>{busy ? 'Saving…' : isNew ? `Create ${lower(def.one)}` : 'Save changes'}</button>
             {!isNew && !def.noDelete && (MANAGERS.includes(user.role) || type === 'tasks') && <button type="button" className="b ghost danger" disabled={busy} onClick={remove}>Delete</button>}
           </div>
         )}
@@ -473,8 +474,8 @@ function Detail({ type, id, def }) {
       {!isNew && <Connected type={type} id={id} record={form} />}
       {folio && (
         <Sheet title={rule.action} onClose={() => setFolio(null)}>
-          <ul className="mini">{folio.lines.map((l, i) => <li key={i}><span>{l.qty} × {l.desc}</span><b>{inr(l.qty * l.price)}</b></li>)}</ul>
-          <p className="grand">{inr(folio.total)}</p>
+          <ul className="mini">{folio.lines.map((l, i) => <li key={i}><span>{l.qty} × {l.desc}</span><b>{cash(l.qty * l.price)}</b></li>)}</ul>
+          <p className="grand">{cash(folio.total)}</p>
           <PayPicker total={folio.total} mode={mode} setMode={setMode} credit={Boolean(form.customerId)} />
           <button className="b primary block" disabled={busy} onClick={settle}>Save bill</button>
         </Sheet>

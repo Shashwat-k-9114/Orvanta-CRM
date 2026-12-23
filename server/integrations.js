@@ -1,6 +1,8 @@
 // Razorpay (subscription payments) and Resend (email). Both are optional: without keys the app
 // falls back to UPI-with-reference payments and to support-led password resets, exactly as before.
-import { todayIST } from '../shared/money.js';
+import { todayLocal } from '../shared/money.js';
+import { addDays, formatMoney, localHour, region } from '../shared/region.js';
+import { useRegion } from './region.js';
 import { quotePrice, entitlement, PAID_PLANS } from '../shared/pricing.js';
 import { json, fail, now, readJson, randomToken, sha256, hashPassword, rateLimit } from './util.js';
 import { audit, loadPricing } from './store.js';
@@ -124,7 +126,7 @@ export async function razorpayWebhook(request, env, { raiseInvoice, platformOrg 
     gst: { registered: !!ours.gstin, sellerState: gstState(ours.gstin) || ours.state, buyerState: gstState(settings.company?.gstin) || settings.company?.state } });
   const paid = (Number(link.amount_paid ?? payment.amount) || 0) / 100;
   if (paid + 1 < quote.total) fail(400, `Paid ₹${paid}, expected ₹${quote.total}`);
-  const from = org.paid_until && org.paid_until >= todayIST() ? org.paid_until : todayIST();
+  const from = org.paid_until && org.paid_until >= todayLocal() ? org.paid_until : todayLocal();
   const next = { ...org, plan: n.plan, seats, cycle, currency: 'inr', storage_addons: Number(n.extraStorageGb) || 0, paid_until: addMonths(from, cycle === 'annual' ? 12 : 1), settings: { ...settings } };
   delete next.settings.planRequest;
   await db.run('INSERT INTO settings (key, data) VALUES (?, ?)', `paid:${link.id}`, JSON.stringify({ org: org.id, payment: payment.id, amount: paid, at: now() }));
@@ -137,38 +139,67 @@ export async function razorpayWebhook(request, env, { raiseInvoice, platformOrg 
 
 /* ---------------- daily jobs ---------------- */
 
-/** Vercel Cron calls this once a day: trial reminders, and the morning email of moves for Growth and Business. */
-export async function dailyJob(request, env, buildMoves) {
+const MORNING = 8;
+
+/** One run per business per day, even if the scheduler calls twice. */
+async function claimDay(db, org, today) {
+  const row = await db.one('INSERT INTO locks (key, expires) VALUES (?, ?) ON CONFLICT(key) DO NOTHING RETURNING key', `daily:${org.id}:${today}`, Date.now() + 3 * 86400000);
+  return !!row;
+}
+
+/** Erases a workspace whose owner asked for deletion and whose 30-day wait is over. */
+export async function purgeOrg(env, org) {
+  const { db } = env;
+  for (const f of await db.all('SELECT key FROM files WHERE org_id = ?', org.id)) await env.files?.delete(org.id, f.key);
+  for (const t of ['sessions', 'resets', 'verifications']) await db.run(`DELETE FROM ${t} WHERE user_id IN (SELECT id FROM users WHERE org_id = ?)`, org.id);
+  for (const t of ['records', 'audit', 'counters', 'moves', 'files', 'users']) await db.run(`DELETE FROM ${t} WHERE org_id = ?`, org.id);
+  await db.run('DELETE FROM orgs WHERE id = ? AND is_platform = 0', org.id);
+}
+
+/**
+ * The morning job: trial reminders, recurring invoices, and the email of moves for Growth and Business.
+ * Vercel Cron calls cron/hourly every hour and each business is served at 8 in the morning where it is.
+ * cron/daily runs every business at once, for testing or a manual catch-up.
+ */
+export async function dailyJob(request, env, buildMoves, { hourly = false } = {}) {
   if (!env.CRON_SECRET || request.headers.get('authorization') !== `Bearer ${env.CRON_SECRET}`) fail(401, 'Not allowed');
   // Move a batch of older files from the database into R2 (no-op until R2 is configured).
   let storage = null;
   try { storage = await env.files?.moveToR2?.(200); } catch (e) { console.error('[cron] R2 move failed', e.message); }
   const db = env.db;
   const pricing = await loadPricing(db);
-  const today = todayIST();
-  const inDays = (n) => todayIST(new Date(Date.now() + n * 86400000));
+  await db.run('DELETE FROM locks WHERE expires < ?', Date.now() - 86400000);
   let sent = 0;
-  const work = { invoices: 0, leads: 0, reminders: 0, otaBookings: 0 };
+  const work = { invoices: 0, leads: 0, reminders: 0, otaBookings: 0, erased: 0, failed: 0 };
   for (const org of await db.all('SELECT * FROM orgs WHERE is_platform = 0 AND suspended = 0')) {
-    if (!entitlement(org, pricing, today).readOnly) {
-      const done = await dailyConnectors(env, db, org);
-      for (const k of Object.keys(work)) work[k] += done[k];
-    }
-    if (!emailOn(env)) continue;
-    const owner = await db.one("SELECT * FROM users WHERE org_id = ? AND role = 'owner' AND active = 1 ORDER BY created_at LIMIT 1", org.id);
-    if (!owner) continue;
-    const e = entitlement(org, pricing, today);
-    if (e.state === 'trial' && [inDays(3), today].includes(org.trial_ends)) {
-      sent += await sendEmail(env, { to: owner.email, subject: org.trial_ends === today ? 'Your Orvanta trial ends today' : 'Your Orvanta trial ends in 3 days',
-        text: `Hi ${owner.name},\n\nYour free trial for ${org.name} ends on ${org.trial_ends}. Choose a plan to keep working; your data stays safe either way.\n${site(env)}/app/billing\n\nOrvanta` }) ? 1 : 0;
-    }
-    if (e.features.includes('reminders')) {
-      const { items, atStake } = await buildMoves(db, { user: { id: owner.id, name: owner.name, role: 'owner' }, org });
-      if (!items.length) continue;
-      const lines = items.slice(0, 8).map((m, i) => `${i + 1}. ${m.title} (${m.why})`).join('\n');
-      sent += await sendEmail(env, { to: owner.email, subject: `${org.name}: ${items.length} moves today${atStake ? `, ₹${atStake.toLocaleString('en-IN')} to collect` : ''}`,
-        text: `Good morning ${owner.name.split(' ')[0]},\n\n${lines}\n\nOpen Today to send the messages: ${site(env)}/app\n\nOrvanta` }) ? 1 : 0;
-    }
+    // One business with a problem must not stop everyone after it.
+    try {
+      useRegion(org);
+      const today = todayLocal();
+      if (hourly && (localHour() !== MORNING || !(await claimDay(db, org, today)))) continue;
+      const inDays = (n) => addDays(today, n);
+      const { deleteOn } = JSON.parse(org.settings);
+      if (deleteOn && deleteOn <= today) { await purgeOrg(env, org); work.erased += 1; continue; }
+      if (!entitlement(org, pricing, today).readOnly) {
+        const done = await dailyConnectors(env, db, org);
+        for (const k of Object.keys(done)) work[k] += done[k];
+      }
+      if (!emailOn(env)) continue;
+      const owner = await db.one("SELECT * FROM users WHERE org_id = ? AND role = 'owner' AND active = 1 ORDER BY created_at LIMIT 1", org.id);
+      if (!owner) continue;
+      const e = entitlement(org, pricing, today);
+      if (e.state === 'trial' && [inDays(3), today].includes(org.trial_ends)) {
+        sent += await sendEmail(env, { to: owner.email, subject: org.trial_ends === today ? 'Your Orvanta trial ends today' : 'Your Orvanta trial ends in 3 days',
+          text: `Hi ${owner.name},\n\nYour free trial for ${org.name} ends on ${org.trial_ends}. Choose a plan to keep working; your data stays safe either way.\n${site(env)}/app/billing\n\nOrvanta` }) ? 1 : 0;
+      }
+      if (e.features.includes('reminders')) {
+        const { items, atStake } = await buildMoves(db, { user: { id: owner.id, name: owner.name, role: 'owner' }, org });
+        if (!items.length) continue;
+        const lines = items.slice(0, 8).map((m, i) => `${i + 1}. ${m.title} (${m.why})`).join('\n');
+        sent += await sendEmail(env, { to: owner.email, subject: `${org.name}: ${items.length} moves today${atStake ? `, ${formatMoney(atStake, region(), true)} to collect` : ''}`,
+          text: `Good morning ${owner.name.split(' ')[0]},\n\n${lines}\n\nOpen Today to send the messages: ${site(env)}/app\n\nOrvanta` }) ? 1 : 0;
+      }
+    } catch (e) { work.failed += 1; console.error('[cron] business failed', org.id, e.message); }
   }
   return json({ ok: true, sent, storage, ...work, ...(emailOn(env) ? {} : { email: 'not configured' }) });
 }

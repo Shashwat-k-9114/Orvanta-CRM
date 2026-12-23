@@ -1,34 +1,56 @@
 // "Today's Moves": a short ranked list of what to do now, each with a message ready to send.
 // Plain rules over the business's own records. No AI service, no cost, nothing sent automatically.
 import { can } from '../shared/schema.js';
-import { todayIST } from '../shared/money.js';
+import { todayLocal } from '../shared/money.js';
+import { addDays, formatMoney, region } from '../shared/region.js';
 import { json, fail, readJson } from './util.js';
 import { store } from './store.js';
 
 import { CLOSED_STAGES as CLOSED } from '../shared/industries.js';
 const FINISHED = ['done', 'cancelled', 'filed', 'shipped', 'paid', 'returned', 'departed', 'billed', 'churned'];
-const rs = (v) => `₹${Math.round(v).toLocaleString('en-IN')}`;
-const plus = (days) => todayIST(new Date(Date.now() + days * 86400000));
-const daysSince = (date) => Math.max(0, Math.round((new Date(todayIST()) - new Date(String(date).slice(0, 10))) / 86400000));
+const rs = (v) => formatMoney(Math.round(v), region(), true);
+const plus = (days) => addDays(todayLocal(), days);
+const daysSince = (date) => Math.max(0, Math.round((new Date(todayLocal()) - new Date(String(date).slice(0, 10))) / 86400000));
 const label = (s) => String(s || '').replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const first = (name) => String(name || '').split(' ')[0] || 'there';
 
+const own = (what, words) => (what === 'your enquiry' ? words : what);
 const MSG = {
   due: (v) => ({
     en: `Hi ${v.name}, a gentle reminder from ${v.biz}: ${v.amount} is pending for ${v.what}. Could you clear it today? Thank you.`,
     hi: `नमस्ते ${v.name} जी, ${v.biz} की ओर से एक विनम्र याद: ${v.what} के ${v.amount} बाकी हैं। क्या आज भुगतान हो सकेगा? धन्यवाद।`,
+    es: `Hola, ${v.name}. Un recordatorio amable de ${v.biz}: queda pendiente ${v.amount} por ${v.what}. ¿Podría pagarlo hoy? Gracias.`,
+    fr: `Bonjour ${v.name}, un petit rappel de ${v.biz} : ${v.amount} restent à régler pour ${v.what}. Pourriez-vous le faire aujourd’hui ? Merci.`,
+    de: `Hallo ${v.name}, eine freundliche Erinnerung von ${v.biz}: ${v.amount} für ${v.what} sind noch offen. Können Sie das heute begleichen? Vielen Dank.`,
+    pt: `Olá, ${v.name}. Um lembrete de ${v.biz}: falta pagar ${v.amount} referente a ${v.what}. Consegue pagar hoje? Obrigado.`,
+    ar: `مرحباً ${v.name}، تذكير لطيف من ${v.biz}: ما زال مبلغ ${v.amount} مستحقاً عن ${v.what}. هل يمكنك تسديده اليوم؟ شكراً لك.`,
   }),
   follow: (v) => ({
     en: `Hi ${v.name}, this is ${v.me} from ${v.biz}. Following up on ${v.what}. When would be a good time to talk?`,
     hi: `नमस्ते ${v.name} जी, मेरा नाम ${v.me} है, ${v.biz} से। ${v.what === 'your enquiry' ? 'आपकी पूछताछ' : v.what} के बारे में बात करनी थी। आपको कब समय मिलेगा?`,
+    es: `Hola, ${v.name}. Soy ${v.me}, de ${v.biz}. Le escribo por ${own(v.what, 'su consulta')}. ¿Cuándo le viene bien hablar?`,
+    fr: `Bonjour ${v.name}, ici ${v.me} de ${v.biz}. Je reviens vers vous au sujet de ${own(v.what, 'votre demande')}. Quand seriez-vous disponible ?`,
+    de: `Hallo ${v.name}, hier ist ${v.me} von ${v.biz}. Es geht um ${own(v.what, 'Ihre Anfrage')}. Wann passt Ihnen ein kurzes Gespräch?`,
+    pt: `Olá, ${v.name}. Aqui é ${v.me}, de ${v.biz}. Escrevo sobre ${own(v.what, 'o seu pedido')}. Qual é o melhor horário para conversarmos?`,
+    ar: `مرحباً ${v.name}، معك ${v.me} من ${v.biz}. أتواصل معك بخصوص ${own(v.what, 'استفسارك')}. ما الوقت المناسب للحديث؟`,
   }),
   remind: (v) => ({
     en: `Hi ${v.name}, a reminder from ${v.biz}: ${v.what} is on ${v.date}. Please reply to confirm.`,
     hi: `नमस्ते ${v.name} जी, ${v.biz} की ओर से याद: ${v.date} को ${v.what} है। कृपया जवाब देकर पुष्टि करें।`,
+    es: `Hola, ${v.name}. Un recordatorio de ${v.biz}: ${v.what}, el ${v.date}. Responda para confirmar, por favor.`,
+    fr: `Bonjour ${v.name}, un rappel de ${v.biz} : ${v.what}, le ${v.date}. Merci de répondre pour confirmer.`,
+    de: `Hallo ${v.name}, eine Erinnerung von ${v.biz}: ${v.what} am ${v.date}. Bitte antworten Sie kurz zur Bestätigung.`,
+    pt: `Olá, ${v.name}. Um lembrete de ${v.biz}: ${v.what}, em ${v.date}. Responda para confirmar, por favor.`,
+    ar: `مرحباً ${v.name}، تذكير من ${v.biz}: ${v.what} بتاريخ ${v.date}. يرجى الرد للتأكيد.`,
   }),
   wish: (v) => ({
     en: `Happy birthday ${v.name}! Warm wishes from all of us at ${v.biz}.`,
     hi: `जन्मदिन की हार्दिक शुभकामनाएँ ${v.name} जी! ${v.biz} परिवार की ओर से।`,
+    es: `¡Feliz cumpleaños, ${v.name}! Con cariño, todo el equipo de ${v.biz}.`,
+    fr: `Joyeux anniversaire ${v.name} ! Toute l’équipe de ${v.biz} pense à vous.`,
+    de: `Alles Gute zum Geburtstag, ${v.name}! Herzliche Grüße vom ganzen Team von ${v.biz}.`,
+    pt: `Feliz aniversário, ${v.name}! Um abraço de toda a equipe de ${v.biz}.`,
+    ar: `عيد ميلاد سعيد ${v.name}! أطيب التمنيات من فريق ${v.biz}.`,
   }),
 };
 
@@ -37,7 +59,7 @@ export async function buildMoves(db, { user, org }) {
   const { schema } = api;
   const cache = {};
   const of = async (type) => (schema[type] && can(schema, user.role, type, 'read') ? (cache[type] ||= await api.list(type)) : []);
-  const today = todayIST();
+  const today = todayLocal();
   const customers = await of('customers');
   const person = (id) => customers.find((c) => c.id === id);
   const moves = [];
@@ -150,7 +172,7 @@ export async function buildMoves(db, { user, org }) {
     for (const o of await of('orders')) {
       const c = person(o.customerId);
       if (!c?.passportExpiry || !o.travelDate || o.travelDate < today || o.travelDate > plus(90) || o.status === 'cancelled') continue;
-      const limit = todayIST(new Date(Date.parse(`${o.travelDate}T12:00:00+05:30`) + 182 * 86400000));
+      const limit = addDays(o.travelDate, 182);
       if (c.passportExpiry < limit) add({ key: `passport:${o.id}`, kind: 'care', score: 87, title: `${c.name}'s passport may not be valid enough`, why: `Expires ${c.passportExpiry}; most countries want 6 months beyond ${o.travelDate}`, hi: { title: `${c.name} का पासपोर्ट जाँचें`, why: `${c.passportExpiry} को ख़त्म; यात्रा के बाद 6 महीने चाहिए` }, to: `/app/r/customers/${c.id}`, contact: contact(c, { customerId: c.id }), message: { en: `Hi ${first(c.name)}, ${org.name} here. Your passport expires on ${c.passportExpiry}; many countries need 6 months' validity after travel. Please check whether you need to renew before ${o.travelDate}.`, hi: `नमस्ते ${first(c.name)} जी, ${org.name} से। आपका पासपोर्ट ${c.passportExpiry} को ख़त्म हो रहा है; कई देशों में यात्रा के बाद 6 महीने की वैधता चाहिए। कृपया देख लें।` } });
     }
   }
@@ -275,7 +297,7 @@ export async function movesRoutes(request, env, current) {
   else {
     // "Done" hides it for today (it returns tomorrow if still unresolved); "later" hides it for three days.
     await env.db.run('INSERT INTO moves (org_id, move_key, state, until, user_id) VALUES (?,?,?,?,?) ON CONFLICT(org_id, move_key) DO UPDATE SET state = excluded.state, until = excluded.until, user_id = excluded.user_id',
-      org.id, key, action, action === 'done' ? todayIST() : plus(3), user.id);
+      org.id, key, action, action === 'done' ? todayLocal() : plus(3), user.id);
   }
   return json({ ok: true });
 }

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { database, files, statements } from '../server/db.js';
 import { handleApi } from '../server/app.js';
-import { todayIST } from '../shared/money.js';
+import { todayLocal } from '../shared/money.js';
 
-const day = (n) => todayIST(new Date(Date.now() + n * 86400000));
+const day = (n) => todayLocal(new Date(Date.now() + n * 86400000));
 
 async function app() {
   const pg = new PGlite();

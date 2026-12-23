@@ -5,7 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { database, files, statements } from '../server/db.js';
 import { handleApi } from '../server/app.js';
 import { buildSchema, STATE_OPTIONS, parseDate, coerceRow, validate } from '../shared/schema.js';
-import { tr } from '../src/app/i18n.js';
+import hi from '../src/i18n/hi.js';
 import { INDUSTRY_LIST } from '../shared/industries.js';
 import { APPS } from '../shared/specialist.js';
 
@@ -142,8 +142,8 @@ test('Email confirmation: link sent on signup confirms the address once', async 
 
 test('Every section and screen name has a Hindi translation', () => {
   const missing = new Set();
-  for (const p of INDUSTRY_LIST) for (const stock of [true, false]) for (const d of Object.values(buildSchema(p.slug, { stock }))) if (!d.hidden && tr('hi', d.label) === d.label) missing.add(d.label);
-  for (const a of Object.values(APPS)) if (tr('hi', a.label) === a.label) missing.add(a.label);
+  for (const p of INDUSTRY_LIST) for (const stock of [true, false]) for (const d of Object.values(buildSchema(p.slug, { stock }))) if (!d.hidden && !/^[A-Z0-9/ ]+$/.test(d.label) && !hi[d.label]) missing.add(d.label);
+  for (const a of Object.values(APPS)) if (!/^[A-Z0-9/ -]+$/.test(a.label) && !hi[a.label]) missing.add(a.label);
   assert.deepEqual([...missing], []);
 });
 

@@ -4,16 +4,20 @@ import { createPortal } from 'react-dom';
 import { Link, useParams } from 'react-router-dom';
 import { INDUSTRIES } from '../../shared/industries.js';
 import { appsFor } from '../../shared/specialist.js';
-import { round2, discountAmount } from '../../shared/money.js';
-import { api, useAdmin, useLoad, inr, day, today, label, recordTitle, download, downloadBlob, RESOURCES } from './lib';
+import { round2, roundMoney, discountAmount } from '../../shared/money.js';
+import { chargesTax, currencySymbol } from '../../shared/region.js';
+import { api, useAdmin, useLoad, cash, day, today, label, recordTitle, download, downloadBlob, RESOURCES, showDate, showTime, region, phoneDigits } from './lib';
+import { lower } from '../i18n/index.js';
 import { xlsxBlob, readXlsx } from './xlsx';
 import { I, Sheet, State, Badge } from './ui';
-import UpiQr from '../UpiQr';
+import PayQr from '../PayQr';
 import { BRAND } from '../../shared/brand.js';
 import { CameraScanner, useHardwareScanner, findByCode } from './Barcode';
 import { Inventory, Field, Attendance, Exams, ClassRegister, Queue } from './Operations';
 
-const MODES = ['cash', 'upi', 'card', 'bank-transfer', 'credit'];
+const modes = () => (region().india ? ['cash', 'upi', 'card', 'bank-transfer', 'credit'] : ['cash', 'card', 'bank-transfer', 'mobile-money', 'credit']);
+/** Whether this business charges tax, by its country's rules. */
+const taxOn = (org) => chargesTax(org.company, region());
 export const useItems = (type) => {
   const { data, loading, error, reload } = useLoad(RESOURCES[type] ? `r/${type}` : null);
   return { items: data?.items || [], loading: loading && !data, error, reload };
@@ -50,7 +54,7 @@ const Letterhead = () => {
   return (
     <header>
       <h2>{c.legalName || org.name}</h2>
-      <p>{[c.address, c.phone, c.email, c.gstin && `GSTIN ${c.gstin}`, c.pan && `PAN ${c.pan}`].filter(Boolean).join(' · ')}</p>
+      <p>{[c.address, c.phone, c.email, c.gstin && `${region().taxId} ${c.gstin}`, c.pan && `PAN ${c.pan}`].filter(Boolean).join(' · ')}</p>
     </header>
   );
 };
@@ -66,15 +70,23 @@ function GstSummary({ sale }) {
     byRate.set(rate, (byRate.get(rate) || 0) + value);
   }
   const rows = [...byRate].sort((a, b) => a[0] - b[0]).map(([rate, value]) => {
-    const taxable = round2((value * 100) / (100 + rate));
-    const tax = round2(value - taxable);
-    return { rate, taxable, cgst: round2(tax / 2), sgst: round2(tax - round2(tax / 2)) };
+    const taxable = roundMoney((value * 100) / (100 + rate));
+    const tax = roundMoney(value - taxable);
+    return { rate, taxable, tax, cgst: round2(tax / 2), sgst: round2(tax - round2(tax / 2)) };
   });
+  if (!region().india) {
+    return (
+      <table className="gst-summary">
+        <thead><tr><th>{region().tax}</th><th>Net</th><th>Tax</th></tr></thead>
+        <tbody>{rows.map((r) => <tr key={r.rate}><td>{r.rate}%</td><td>{cash(r.taxable)}</td><td>{cash(r.tax)}</td></tr>)}</tbody>
+      </table>
+    );
+  }
   return (
     <table className="gst-summary">
       <thead><tr><th>GST</th><th>Taxable</th><th>CGST</th><th>SGST</th></tr></thead>
-      <tbody>{rows.map((r) => <tr key={r.rate}><td>{r.rate}%</td><td>{inr(r.taxable)}</td><td>{inr(r.cgst)}</td><td>{inr(r.sgst)}</td></tr>)}</tbody>
-      <tfoot><tr><td>Total</td><td>{inr(rows.reduce((s, r) => s + r.taxable, 0))}</td><td colSpan="2">GST {inr(rows.reduce((s, r) => s + r.cgst + r.sgst, 0))}</td></tr></tfoot>
+      <tbody>{rows.map((r) => <tr key={r.rate}><td>{r.rate}%</td><td>{cash(r.taxable)}</td><td>{cash(r.cgst)}</td><td>{cash(r.sgst)}</td></tr>)}</tbody>
+      <tfoot><tr><td>Total</td><td>{cash(rows.reduce((s, r) => s + r.taxable, 0))}</td><td colSpan="2">GST {cash(rows.reduce((s, r) => s + r.cgst + r.sgst, 0))}</td></tr></tfoot>
     </table>
   );
 }
@@ -84,16 +96,16 @@ export function Receipt({ sale, onClose }) {
   return (
     <Printable title="Receipt" narrow onClose={onClose}>
       <Letterhead />
-      <p><b>{org.company.gstin ? 'Tax invoice' : 'Bill / receipt'}</b> {sale.number}<br />{day(sale.date)} · {sale.customerName}</p>
+      <p><b>{taxOn(org) ? 'Tax invoice' : 'Bill / receipt'}</b> {sale.number}<br />{day(sale.date)} · {sale.customerName}</p>
       <table>
         <thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead>
-        <tbody>{sale.lines.map((l, i) => <tr key={i}><td>{l.desc}</td><td>{l.qty}</td><td>{inr(l.price)}</td><td>{inr(l.qty * l.price)}</td></tr>)}</tbody>
+        <tbody>{sale.lines.map((l, i) => <tr key={i}><td>{l.desc}</td><td>{l.qty}</td><td>{cash(l.price)}</td><td>{cash(l.qty * l.price)}</td></tr>)}</tbody>
       </table>
-      {sale.discount > 0 && <p className="r">Discount{sale.discountPct ? ` (${sale.discountPct}%)` : ''} −{inr(sale.discount)}</p>}
-      <p className="r total">Total {inr(sale.total)}</p>
-      {org.company.gstin && <GstSummary sale={sale} />}
-      <p>{sale.status === 'due' ? 'Payment due' : `Paid by ${sale.mode === 'upi' ? 'UPI' : label(sale.mode).toLowerCase()}`}</p>
-      {sale.status === 'due' && <UpiQr upiId={org.company.upiId} name={org.name} amount={sale.total} note={sale.number} />}
+      {sale.discount > 0 && <p className="r">Discount{sale.discountPct ? ` (${sale.discountPct}%)` : ''} −{cash(sale.discount)}</p>}
+      <p className="r total">Total {cash(sale.total)}</p>
+      {taxOn(org) && <GstSummary sale={sale} />}
+      <p>{sale.status === 'due' ? 'Payment due' : `Paid by ${sale.mode === 'upi' ? 'UPI' : lower(label(sale.mode))}`}</p>
+      {sale.status === 'due' && <PayQr upiId={org.company.upiId} payLink={org.company.payLink} name={org.name} amount={sale.total} note={sale.number} />}
       <p>Thank you.</p>
       <p className="muted">Made with {BRAND.name}</p>
     </Printable>
@@ -110,7 +122,7 @@ export function Prescription({ visit, onClose }) {
       <p><b>{patient?.name}</b>{patient?.gender ? ` · ${label(patient.gender)}` : ''}{patient?.dob ? ` · born ${day(patient.dob)}` : ''}<br />{day(visit.date)}{visit.doctor ? ` · ${visit.doctor}` : ''}</p>
       {patient?.allergies && <p><b>Allergies:</b> {patient.allergies}</p>}
       {vitalsOf(visit) && <p><b>Vitals:</b> {vitalsOf(visit)}</p>}
-      {[['Complaint', visit.complaint], ['Diagnosis', visit.diagnosis]].filter(([, v]) => v).map(([k, v]) => <section key={k}><h3>{k}</h3><p className="pre">{v}</p></section>)}
+      {[['Complaint', visit.complaint], ['Diagnosis', visit.diagnosis]].filter(([, v]) => v).map(([k, v]) => <section key={k}><h3>{__t(k)}</h3><p className="pre">{v}</p></section>)}
       {visit.medicines?.length > 0 && (
         <section>
           <h3>℞</h3>
@@ -134,7 +146,7 @@ function RefName({ to, id }) {
 
 const shown = (f, v) => {
   if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return null;
-  if (f.type === 'money') return inr(v);
+  if (f.type === 'money') return cash(v);
   if (f.type === 'date') return day(v);
   if (f.type === 'boolean') return v ? 'Yes' : 'No';
   if (f.type === 'select') return ({ upi: 'UPI', ota: 'OTA', tbb: 'To be billed', ep: 'EP' })[v] || label(v);
@@ -183,10 +195,11 @@ export function PayPicker({ total, mode, setMode, credit = true }) {
   const { org } = useAdmin();
   return (
     <>
-      <div className="seg pay">{MODES.filter((m) => credit || m !== 'credit').map((m) => <button type="button" key={m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>{m === 'upi' ? 'UPI' : label(m)}</button>)}</div>
+      <div className="seg pay">{modes().filter((m) => credit || m !== 'credit').map((m) => <button type="button" key={m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>{m === 'upi' ? 'UPI' : label(m)}</button>)}</div>
       {mode === 'upi' && (org.company.upiId
-        ? <><UpiQr upiId={org.company.upiId} name={org.name} amount={total} /><p className="muted">Confirm the money has arrived before saving.</p></>
+        ? <><PayQr upiId={org.company.upiId} name={org.name} amount={total} /><p className="muted">Confirm the money has arrived before saving.</p></>
         : <p className="muted">Add your UPI ID in <Link to="/app/settings">Settings</Link> to show a scan-to-pay code.</p>)}
+      {!region().india && ['card', 'bank-transfer'].includes(mode) && org.company.payLink && <><PayQr payLink={org.company.payLink} /><p className="muted">Confirm the money has arrived before saving.</p></>}
     </>
   );
 }
@@ -214,12 +227,12 @@ function ProductPicker({ products, onPick, placeholder = 'Scan a barcode or type
   };
   return (
     <>
-      <form onSubmit={enter} className="scan-row"><input className="big-input" type="search" autoFocus aria-label="Find item" placeholder={placeholder} value={q} onChange={(e) => setQ(e.target.value)} /><button type="button" className="b" onClick={() => setCamera(true)}>Camera</button></form>
+      <form onSubmit={enter} className="scan-row"><input autoComplete="off" className="big-input" type="search" autoFocus aria-label="Find item" placeholder={placeholder} value={q} onChange={(e) => setQ(e.target.value)} /><button type="button" className="b" onClick={() => setCamera(true)}>Camera</button></form>
       {camera && <CameraScanner onCode={scanned} onClose={() => setCamera(false)} />}
       <div className="product-grid">
         {matches.map((p) => (
           <button type="button" key={p.id} onClick={() => { onPick(p); setQ(''); }}>
-            <b>{p.name}</b><span>{inr(p.price || 0)}</span>{p.stock !== undefined && p.stock !== '' && <small>{p.stock} left</small>}
+            <b>{p.name}</b><span>{cash(p.price || 0)}</span>{p.stock !== undefined && p.stock !== '' && <small>{p.stock} left</small>}
           </button>
         ))}
         {!matches.length && <p className="muted">No matching item. <Link to="/app/r/products/new">Add one</Link></p>}
@@ -260,10 +273,10 @@ function CartLines({ cart, notes }) {
       {cart.raw.map((l, i) => (
         <li key={l.productId || i}>
           <b>{l.desc}{l.max !== undefined && <small className="muted"> {l.max} in stock</small>}</b>
-          <input type="number" min="0" max={l.max} step="any" aria-label={`Quantity of ${l.desc}`} value={l.qty} onChange={(e) => cart.set(i, 'qty', e.target.value)} />
-          <input type="number" min="0" step="any" aria-label={`Rate of ${l.desc}`} value={l.price} onChange={(e) => cart.set(i, 'price', e.target.value)} />
+          <input autoComplete="off" type="number" min="0" max={l.max} step="any" aria-label={`Quantity of ${l.desc}`} value={l.qty} onChange={(e) => cart.set(i, 'qty', e.target.value)} />
+          <input autoComplete="off" type="number" min="0" step="any" aria-label={`Rate of ${l.desc}`} value={l.price} onChange={(e) => cart.set(i, 'price', e.target.value)} />
           <button type="button" className="icon-btn" aria-label={`Remove ${l.desc}`} onClick={() => cart.drop(i)}><I n="x" /></button>
-          {notes && <input className="note" placeholder="Kitchen note" value={l.note || ''} onChange={(e) => cart.set(i, 'note', e.target.value)} />}
+          {notes && <input autoComplete="off" className="note" placeholder="Kitchen note" value={l.note || ''} onChange={(e) => cart.set(i, 'note', e.target.value)} />}
         </li>
       ))}
       {!cart.lines.length && <li className="muted">Nothing added yet.</li>}
@@ -278,12 +291,12 @@ export function DiscountInput({ value, type, onValue, onType, gross }) {
   const off = discountAmount(gross, value, type);
   return (
     <div className="discount">
-      <label>Discount<input type="number" min="0" max={type === 'percent' ? 100 : undefined} step="any" value={value} onChange={(e) => onValue(e.target.value)} /></label>
+      <label>Discount<input autoComplete="off" type="number" min="0" max={type === 'percent' ? 100 : undefined} step="any" value={value} onChange={(e) => onValue(e.target.value)} /></label>
       <div className="seg" role="group" aria-label="Discount in">
-        <button type="button" className={type === 'amount' ? 'on' : ''} aria-pressed={type === 'amount'} onClick={() => onType('amount')}>₹</button>
+        <button type="button" className={type === 'amount' ? 'on' : ''} aria-pressed={type === 'amount'} onClick={() => onType('amount')}>{currencySymbol(region())}</button>
         <button type="button" className={type === 'percent' ? 'on' : ''} aria-pressed={type === 'percent'} onClick={() => onType('percent')}>%</button>
       </div>
-      {type === 'percent' && Number(value) > 0 && <small className="muted">= {inr(off)} off</small>}
+      {type === 'percent' && Number(value) > 0 && <small className="muted">= {cash(off)} off</small>}
     </div>
   );
 }
@@ -299,7 +312,7 @@ function Counter() {
   const [discountType, setDiscountType] = useState('amount');
   const [sale, setSale] = useState(null);
   const [busy, run] = useAction();
-  const total = Math.max(0, round2(cart.total - discountAmount(cart.total, discount, discountType)));
+  const total = Math.max(0, roundMoney(cart.total - discountAmount(cart.total, discount, discountType)));
   const save = () => run(async () => {
     setSale(await post('x/sale', { items: cart.lines, mode, customerId, discount, discountType }));
     cart.clear(); setDiscount(''); setCustomerId(''); setMode('cash'); products.reload();
@@ -315,8 +328,10 @@ function Counter() {
             <CartLines cart={cart} />
             <label>Customer<select value={customerId} onChange={(e) => setCustomerId(e.target.value)}><option value="">Walk-in</option>{customers.items.map((c) => <option key={c.id} value={c.id}>{c.name}{c.phone ? ` · ${c.phone}` : ''}</option>)}</select></label>
             <DiscountInput value={discount} type={discountType} onValue={setDiscount} onType={setDiscountType} gross={cart.total} />
-            <p className="grand">{inr(total)}</p>
-            {!org.company.gstin && <p className="muted small">Bills show GST once you add your GSTIN in <Link to="/app/settings">Settings</Link>. Until then the bill is a plain receipt with no GST.</p>}
+            <p className="grand">{cash(total)}</p>
+            {!taxOn(org) && (region().india
+              ? <p className="muted small">Bills show GST once you add your GSTIN in <Link to="/app/settings">Settings</Link>. Until then the bill is a plain receipt with no GST.</p>
+              : <p className="muted small">Bills show {region().tax} once you add your tax details in <Link to="/app/settings">Settings</Link>.</p>)}
             <PayPicker total={total} mode={mode} setMode={setMode} />
             <button className="b primary block" disabled={busy || !cart.lines.length} onClick={save}>{busy ? 'Saving…' : mode === 'credit' ? 'Save as credit' : 'Paid, save bill'}</button>
           </section>
@@ -348,7 +363,7 @@ function TableSheet({ table, tab, products, onClose, onChanged, onBill }) {
     <Sheet title={`Table ${table}`} onClose={onClose}>
       {lines.length > 0 && (
         <ul className="mini">{lines.map((l) => (
-          <li key={l.id}><span>{l.qty} × {l.name}</span><span><Badge v={l.state} /> {inr(l.qty * l.price)}
+          <li key={l.id}><span>{l.qty} × {l.name}</span><span><Badge v={l.state} /> {cash(l.qty * l.price)}
             {l.state !== 'served' && <button className="icon-btn" aria-label={`Cancel ${l.name}`} onClick={() => run(async () => { await post('x/tab-line', { id: tab.id, lineId: l.id, state: 'cancelled' }); onChanged(); })}><I n="x" /></button>}</span></li>
         ))}</ul>
       )}
@@ -357,7 +372,7 @@ function TableSheet({ table, tab, products, onClose, onChanged, onBill }) {
       {cart.lines.length > 0 && <><CartLines cart={cart} notes /><button className="b primary block" disabled={busy} onClick={() => run(async () => { await post('x/tab-add', { table, items: cart.lines }); cart.clear(); onChanged(); }, 'Sent to kitchen')}>Send to kitchen</button></>}
       {lines.length > 0 && !cart.lines.length && (
         <>
-          <p className="grand">{inr(total)}</p>
+          <p className="grand">{cash(total)}</p>
           <PayPicker total={total} mode={mode} setMode={setMode} credit={false} />
           <button className="b primary block" disabled={busy} onClick={() => run(async () => onBill(await post('x/tab-bill', { id: tab.id, mode })), 'Table billed')}>Bill table</button>
         </>
@@ -393,7 +408,7 @@ function Kitchen() {
             {names.map((name) => {
               const t = open.find((x) => x.table === name);
               const ready = t?.lines.some((l) => l.state === 'ready');
-              return <button key={name} className={t ? (ready ? 'ready' : 'busy') : ''} onClick={() => setTable(name)}><b>{name}</b><span>{t ? inr(t.lines.filter((l) => l.state !== 'cancelled').reduce((s, l) => s + l.qty * l.price, 0)) : 'Free'}</span>{ready && <small>Food ready</small>}</button>;
+              return <button key={name} className={t ? (ready ? 'ready' : 'busy') : ''} onClick={() => setTable(name)}><b>{name}</b><span>{t ? cash(t.lines.filter((l) => l.state !== 'cancelled').reduce((s, l) => s + l.qty * l.price, 0)) : 'Free'}</span>{ready && <small>Food ready</small>}</button>;
             })}
             <button onClick={() => setTable('Takeaway')}><b>+ Takeaway</b></button>
             {!names.length && <p className="muted">Add your tables first with “Manage tables”.</p>}
@@ -441,7 +456,7 @@ function Schedule() {
   const resources = [...new Set([...(type === 'stays' ? rooms.items.map((r) => r.name) : []), ...live.map((r) => String(r[rule.by]).trim())])].filter(Boolean).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   return (
     <>
-      <div className="page-head"><h1>{range ? 'Room calendar' : 'Day view'}</h1><Link className="b primary" to={`/app/r/${type}/new?${rule.date}=${date}`}><I n="plus" /> New {def.one.toLowerCase()}</Link></div>
+      <div className="page-head"><h1>{range ? 'Room calendar' : 'Day view'}</h1><Link className="b primary" to={`/app/r/${type}/new?${rule.date}=${date}`}><I n="plus" /> New {lower(def.one)}</Link></div>
       <div className="toolbar">
         {keys.length > 1 && <select aria-label="Schedule" value={type} onChange={(e) => setType(e.target.value)}>{keys.map((k) => <option key={k} value={k}>{RESOURCES[k].label}</option>)}</select>}
         <button className="b" onClick={() => setDate(shift(date, -(range ? 7 : 1)))} aria-label="Earlier">‹</button>
@@ -453,7 +468,7 @@ function Schedule() {
         {range ? (
           <div className="card tape">
             <table>
-              <thead><tr><th>Room</th>{dates.map((d) => <th key={d} className={d === today() ? 'now' : ''}>{new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</th>)}</tr></thead>
+              <thead><tr><th>Room</th>{dates.map((d) => <th key={d} className={d === today() ? 'now' : ''}>{showDate(d, { day: 'numeric', month: 'short' })}</th>)}</tr></thead>
               <tbody>
                 {resources.map((room) => (
                   <tr key={room}>
@@ -526,9 +541,9 @@ function Stock() {
         {rows.map((r, i) => (
           <div className="item-row" key={i}>
             <label className="col-item">Item<select required value={r.productId} onChange={set(i, 'productId')}><option value="">Choose…</option>{products.items.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-            <label>Qty<input type="number" required min="0.001" step="any" value={r.qty} onChange={set(i, 'qty')} /></label>
-            <label>Unit cost<input type="number" min="0" step="any" value={r.cost} onChange={set(i, 'cost')} /></label>
-            {withBatches && <><label>Batch<input value={r.batchNo} onChange={set(i, 'batchNo')} /></label><label>Expiry<input type="date" value={r.expiry} onChange={set(i, 'expiry')} /></label></>}
+            <label>Qty<input autoComplete="off" type="number" required min="0.001" step="any" value={r.qty} onChange={set(i, 'qty')} /></label>
+            <label>Unit cost<input autoComplete="off" type="number" min="0" step="any" value={r.cost} onChange={set(i, 'cost')} /></label>
+            {withBatches && <><label>Batch<input autoComplete="off" value={r.batchNo} onChange={set(i, 'batchNo')} /></label><label>Expiry<input type="date" value={r.expiry} onChange={set(i, 'expiry')} /></label></>}
             {rows.length > 1 && <button type="button" className="icon-btn" aria-label="Remove row" onClick={() => setRows(rows.filter((_, j) => j !== i))}><I n="x" /></button>}
           </div>
         ))}
@@ -575,8 +590,8 @@ function Production() {
               ) : <p className="muted">No bill of materials for this item.</p>}
               {bom && (
                 <form className="share" onSubmit={(e) => { e.preventDefault(); run(async () => { await post('x/produce', { id: o.id, ...value }); setEntry({ ...entry, [o.id]: {} }); orders.reload(); products.reload(); }, 'Output recorded and materials used'); }}>
-                  <input type="number" min="0" step="any" required placeholder="Good qty" aria-label="Good quantity" value={value.qty || ''} onChange={set('qty')} />
-                  <input type="number" min="0" step="any" placeholder="Rejected" aria-label="Rejected quantity" value={value.rejected || ''} onChange={set('rejected')} />
+                  <input autoComplete="off" type="number" min="0" step="any" required placeholder="Good qty" aria-label="Good quantity" value={value.qty || ''} onChange={set('qty')} />
+                  <input autoComplete="off" type="number" min="0" step="any" placeholder="Rejected" aria-label="Rejected quantity" value={value.rejected || ''} onChange={set('rejected')} />
                   <button className="b primary" disabled={busy}>Record output</button>
                 </form>
               )}
@@ -604,7 +619,7 @@ function Fees() {
   const batches = [...new Set(people.items.map((p) => p.batch).filter(Boolean))];
   const due = fees.items.filter((f) => f.status === 'due').sort((a, b) => a.due.localeCompare(b.due));
   const who = (f) => people.items.find((p) => p.id === f.customerId);
-  const plural = RESOURCES.customers.label.toLowerCase();
+  const plural = lower(RESOURCES.customers.label);
   return (
     <>
       <div className="page-head"><h1>Collect fees</h1><Link className="b ghost" to="/app/r/fees">All fees</Link></div>
@@ -614,12 +629,12 @@ function Fees() {
           <ul className="mini">
             {due.map((f) => {
               const p = who(f);
-              const message = `Hi ${p?.name || ''}, a reminder from ${org.name}: ${f.title} of ${inr(f.amount)} is due on ${day(f.due)}.`;
+              const message = `Hi ${p?.name || ''}, a reminder from ${org.name}: ${f.title} of ${cash(f.amount)} is due on ${day(f.due)}.`;
               const phone = String(p?.guardianPhone || p?.phone || '').replace(/\D/g, '');
               return (
                 <li key={f.id}>
                   <span>{p?.name} · {f.title}<br /><small className={f.due < today() ? 'late' : ''}>due {day(f.due)}</small></span>
-                  <span><b>{inr(f.amount)}</b> {phone && <a className="b ghost" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${phone.length === 10 ? `91${phone}` : phone}?text=${encodeURIComponent(message)}`}>Remind</a>} <button className="b primary" onClick={() => { setPaying(f); setMode('cash'); }}>Collect</button></span>
+                  <span><b>{cash(f.amount)}</b> {phone && <a className="b ghost" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${phoneDigits(phone)}?text=${encodeURIComponent(message)}`}>Remind</a>} <button className="b primary" onClick={() => { setPaying(f); setMode('cash'); }}>Collect</button></span>
                 </li>
               );
             })}
@@ -628,15 +643,15 @@ function Fees() {
         </section>
         <form className="card" onSubmit={(e) => { e.preventDefault(); run(async () => { const r = await post('x/fees-generate', form); fees.reload(); if (!r.created) throw new Error('Everyone already has this fee, or there is no one to charge'); }, 'Fees raised'); }}>
           <h2>Raise a fee for everyone</h2>
-          <label>Fee name<input required placeholder="January tuition" value={form.title} onChange={set('title')} /></label>
-          <label>Amount (₹)<input type="number" required min="1" value={form.amount} onChange={set('amount')} /></label>
+          <label>Fee name<input autoComplete="off" required placeholder="January tuition" value={form.title} onChange={set('title')} /></label>
+          <label>Amount<input autoComplete="off" type="number" required min="1" value={form.amount} onChange={set('amount')} /></label>
           <label>Due date<input type="date" required value={form.due} onChange={set('due')} /></label>
           {batches.length > 0 && <label>Only this batch<select value={form.batch} onChange={set('batch')}><option value="">All {plural}</option>{batches.map((b) => <option key={b} value={b}>{b}</option>)}</select></label>}
           <button className="b primary" disabled={busy}>Raise for {form.batch || `all ${plural}`}</button>
         </form>
       </div>
       {paying && (
-        <Sheet title={`Collect ${inr(paying.amount)}`} onClose={() => setPaying(null)}>
+        <Sheet title={`Collect ${cash(paying.amount)}`} onClose={() => setPaying(null)}>
           <p>{who(paying)?.name} · {paying.title}</p>
           <PayPicker total={paying.amount} mode={mode} setMode={setMode} credit={false} />
           <button className="b primary block" disabled={busy} onClick={() => run(async () => { setSale(await post('x/fee-collect', { id: paying.id, mode })); setPaying(null); fees.reload(); }, 'Collected')}>Money received</button>
@@ -663,13 +678,13 @@ export function DayReport() {
     <>
       <div className="stats">
         <div><small>Bills</small><b>{bills.length}</b></div>
-        <div><small>Billed</small><b>{inr(sum(bills, (b) => b.total))}</b></div>
-        <div><small>Money received</small><b>{inr(sum(received, signed))}</b></div>
-        <div><small>On credit</small><b>{inr(sum(bills.filter((b) => b.status === 'due'), (b) => b.total))}</b></div>
-        <div><small>GST in bills</small><b>{inr(sum(bills, (b) => b.taxAmount))}</b></div>
+        <div><small>Billed</small><b>{cash(sum(bills, (b) => b.total))}</b></div>
+        <div><small>Money received</small><b>{cash(sum(received, signed))}</b></div>
+        <div><small>On credit</small><b>{cash(sum(bills.filter((b) => b.status === 'due'), (b) => b.total))}</b></div>
+        <div><small>{region().tax} in bills</small><b>{cash(sum(bills, (b) => b.taxAmount))}</b></div>
       </div>
-      <section className="card"><h2>Received by method</h2><ul className="mini">{group(received, (p) => p.mode, signed).map(([k, v]) => <li key={k}><span>{label(k)}</span><b>{inr(v)}</b></li>)}</ul></section>
-      <section className="card"><h2>What sold</h2><ul className="mini">{group(bills.flatMap((b) => b.lines), (l) => l.desc, (l) => l.qty * l.price).slice(0, 25).map(([k, v]) => <li key={k}><span>{k}</span><b>{inr(v)}</b></li>)}</ul></section>
+      <section className="card"><h2>Received by method</h2><ul className="mini">{group(received, (p) => p.mode, signed).map(([k, v]) => <li key={k}><span>{label(k)}</span><b>{cash(v)}</b></li>)}</ul></section>
+      <section className="card"><h2>What sold</h2><ul className="mini">{group(bills.flatMap((b) => b.lines), (l) => l.desc, (l) => l.qty * l.price).slice(0, 25).map(([k, v]) => <li key={k}><span>{k}</span><b>{cash(v)}</b></li>)}</ul></section>
     </>
   );
   return (
@@ -704,9 +719,9 @@ const cellText = (v) => (v === undefined || v === null ? '' : typeof v === 'stri
 
 /** What each column of the template takes, for the "How to fill" sheet. */
 const howTo = (f) => (f.type === 'select' ? `Pick from the drop-down (${f.options.length} choices)`
-  : f.type === 'date' ? 'A date, like 31-12-2026'
+  : f.type === 'date' ? (region().country === 'US' ? 'A date, like 12/31/2026' : 'A date, like 31-12-2026')
     : f.type === 'boolean' ? 'yes or no'
-      : f.type === 'phone' ? 'Digits, like 98765 43210'
+      : f.type === 'phone' ? 'Digits, with + and the country code for numbers abroad'
         : f.type === 'digits' ? `${f.length || ''} digits`.trim()
           : f.type === 'gstin' ? '15 characters, like 27ABCPE1234F1ZB'
             : f.type === 'pan' ? '10 characters, like ABCPE1234F'
@@ -725,7 +740,7 @@ export function Import() {
     try { table = /\.xlsx$/i.test(file.name) ? await readXlsx(file) : parseCsv(await file.text()); } catch (e) { toast(e.message, true); return; }
     const [head = [], ...body] = table;
     const key = (v) => String(v).trim().toLowerCase().replace(/\s*\*$/, '');
-    const map = head.map((h) => fields.find((f) => [f.name, f.label].some((v) => v.toLowerCase() === key(h)))?.name);
+    const map = head.map((h) => fields.find((f) => [f.name, f.label, f.english].some((v) => v?.toLowerCase() === key(h)))?.name);
     if (!map.some(Boolean)) { toast('No column headings matched. Start from the template.', true); return; }
     setResult(null);
     setRows(body.map((r) => Object.fromEntries(map.map((name, i) => [name, cellText(r[i])]).filter(([name, v]) => name && v !== ''))).filter((r) => Object.keys(r).length));
@@ -771,7 +786,7 @@ export function Import() {
       <div className="page-head"><h1>Import & backup</h1></div>
       <section className="card">
         <h2>Bring in your existing list</h2>
-        <p className="muted">Fill in the Excel template, or use your own spreadsheet saved as .xlsx or .csv with column headings in the first row. Dates can be typed like 31-12-2026, and states by name (Delhi) or GST code (07).</p>
+        <p className="muted">Fill in the Excel template, or use your own spreadsheet saved as .xlsx or .csv with column headings in the first row. {region().country === 'US' ? 'Dates can be typed like 12/31/2026.' : 'Dates can be typed like 31-12-2026.'} {region().india && 'States can be a name (Delhi) or a GST code (07).'}</p>
         <label>What is it?<select value={type} onChange={(e) => { setType(e.target.value); setRows([]); setResult(null); }}>{types.map((t) => <option key={t} value={t}>{RESOURCES[t].label}</option>)}</select></label>
         <div className="head-actions">
           <button className="b" onClick={template}>Download Excel template</button>

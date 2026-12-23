@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { database, files, statements } from '../server/db.js';
 import { handleApi } from '../server/app.js';
-import { todayIST } from '../shared/money.js';
+import { todayLocal } from '../shared/money.js';
 import { totp } from '../server/totp.js';
 import { gstinCheckChar } from '../shared/taxids.js';
 
-const day = (n) => todayIST(new Date(Date.now() + n * 86400000));
-const month = todayIST().slice(0, 7);
+const day = (n) => todayLocal(new Date(Date.now() + n * 86400000));
+const month = todayLocal().slice(0, 7);
 const hmac = async (secret, text) => [...new Uint8Array(await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 async function app(extra = {}) {
@@ -83,11 +83,11 @@ test('GSTR-1: B2B, B2CL, B2CS and HSN from invoices and counter bills', async ()
   const reg = await t.ok('POST', 'r/customers', { name: 'Neha Traders', gstin: '27AAPFU0939F1ZV' });
   const far = await t.ok('POST', 'r/customers', { name: 'Big Buyer', state: '29-Karnataka' });
   const local = await t.ok('POST', 'r/customers', { name: 'Walk in' });
-  const inv = (customerId, price, supplyType, hsn = '1006') => t.ok('POST', 'r/invoices', { docType: 'tax-invoice', customerId, date: todayIST(), items: [{ desc: 'Rice', hsn, qty: 1, price }], gstRate: 5, supplyType });
+  const inv = (customerId, price, supplyType, hsn = '1006') => t.ok('POST', 'r/invoices', { docType: 'tax-invoice', customerId, date: todayLocal(), items: [{ desc: 'Rice', hsn, qty: 1, price }], gstRate: 5, supplyType });
   await inv(reg.id, 10000, 'inter');
   await inv(far.id, 200000, 'inter');
   await inv(local.id, 1000, 'intra', '');
-  await t.ok('POST', 'r/invoices', { docType: 'proforma', customerId: local.id, date: todayIST(), items: [{ desc: 'X', qty: 1, price: 999 }], gstRate: 5 });
+  await t.ok('POST', 'r/invoices', { docType: 'proforma', customerId: local.id, date: todayLocal(), items: [{ desc: 'X', qty: 1, price: 999 }], gstRate: 5 });
   const item = await t.ok('POST', 'r/products', { name: 'Oil', price: 118, gstRate: 18, hsn: '1512', stock: 10 });
   await t.ok('POST', 'x/sale', { items: [{ productId: item.id, qty: 2 }] });
   const r = await t.ok('GET', `gst/gstr1?month=${month}`);

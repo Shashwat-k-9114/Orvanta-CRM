@@ -3,7 +3,8 @@
 import { MANAGERS } from '../shared/schema.js';
 import { quotePrice, entitlement, DEFAULT_PRICING, PAID_PLANS } from '../shared/pricing.js';
 import { gstState, GST_STATES } from '../shared/taxids.js';
-import { todayIST } from '../shared/money.js';
+import { todayLocal } from '../shared/money.js';
+import { countryName, regionOf } from '../shared/region.js';
 import { hashPassword, randomToken } from './util.js';
 import { json, fail, readJson, now } from './util.js';
 import { loadPricing, audit, store } from './store.js';
@@ -96,7 +97,7 @@ export async function platformRoutes(request, env, { user, org }, a, b) {
     let invoice = null;
     const renewed = next.paid_until && (!target.paid_until || next.paid_until > target.paid_until) && body.invoice !== false;
     if (renewed && PAID_PLANS.includes(next.plan)) invoice = await subscriptionInvoice(db, org, user, pricing, target, next);
-    return json({ ok: true, at: now(), today: todayIST(), invoice });
+    return json({ ok: true, at: now(), today: todayLocal(), invoice });
   }
 
   if (a === 'pricing') {
@@ -132,14 +133,14 @@ export async function subscriptionInvoice(db, us, user, pricing, before, after) 
   const owner = await db.one("SELECT name, email FROM users WHERE org_id = ? AND role = 'owner' ORDER BY created_at LIMIT 1", after.id);
   let customer = (await api.list('customers')).find((c) => c.tenantId === after.id);
   if (!customer) {
-    customer = await api.create('customers', { name: theirs.legalName || after.name, email: owner?.email || '', phone: theirs.phone || '', gstin: theirs.gstin || '', notes: `Orvanta account ${after.id}`, tenantId: after.id }, user);
+    customer = await api.create('customers', { name: theirs.legalName || after.name, email: owner?.email || '', phone: theirs.phone || '', gstin: regionOf(after.settings).india ? theirs.gstin || '' : '', notes: `Orvanta account ${after.id}${regionOf(after.settings).india ? '' : `. ${countryName(regionOf(after.settings).country)}${theirs.gstin ? `, tax ID ${theirs.gstin}` : ''}`}`, tenantId: after.id }, user);
   }
-  const start = before.paid_until && before.paid_until >= todayIST() ? addDay(before.paid_until) : todayIST();
+  const start = before.paid_until && before.paid_until >= todayLocal() ? addDay(before.paid_until) : todayLocal();
   const plan = pricing.plans[after.plan];
   const items = [{ desc: `${plan.name} plan, ${q.users} user${q.users > 1 ? 's' : ''} × ${q.months} month${q.months > 1 ? 's' : ''}, ${start} to ${after.paid_until}`, qty: q.users, price: Math.round((q.seatsAmount / q.users) * 100) / 100 }];
   if (q.extraGb) items.push({ desc: `Extra storage, ${q.extraGb} GB × ${q.months} month${q.months > 1 ? 's' : ''}`, qty: q.extraGb, price: Math.round(q.storageRate * q.months * 100) / 100 });
   const invoice = await api.create('invoices', {
-    docType: ours.gstin ? 'tax-invoice' : 'invoice', customerId: customer.id, date: todayIST(), dueDate: todayIST(), status: 'paid', items,
+    docType: ours.gstin ? 'tax-invoice' : 'invoice', customerId: customer.id, date: todayLocal(), dueDate: todayLocal(), status: 'paid', items,
     discount: 0, discountType: 'amount', gstRate: q.rate, supplyType: q.supplyType,
     notes: [`Software subscription (SAC 9983). Place of supply: ${GST_STATES[buyerState || sellerState] || 'India'}.`,
       ours.gstin ? '' : 'Supplier not registered under GST; no GST charged.', after.currency === 'usd' ? 'Export of services; zero-rated.' : ''].filter(Boolean).join(' '),

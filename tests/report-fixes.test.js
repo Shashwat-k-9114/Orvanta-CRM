@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { database, files, statements } from '../server/db.js';
 import { handleApi } from '../server/app.js';
-import { todayIST, computeTotals } from '../shared/money.js';
+import { todayLocal, computeTotals } from '../shared/money.js';
 import { buildSchema } from '../shared/schema.js';
 import { INDUSTRY_LIST } from '../shared/industries.js';
 import { isGSTIN, isPAN, idProblem } from '../shared/taxids.js';
 
-const day = (n) => todayIST(new Date(Date.now() + n * 86400000));
+const day = (n) => todayLocal(new Date(Date.now() + n * 86400000));
 
 async function app() {
   const pg = new PGlite();

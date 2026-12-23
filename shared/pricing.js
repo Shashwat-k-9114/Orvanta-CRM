@@ -10,9 +10,9 @@ export const DEFAULT_PRICING = {
   graceDays: 7, // after a paid period ends, full access continues this long while the renewal is sorted out
   monthlyUplift: 1.25, // month-to-month costs 25% more than the annual rate
   plans: {
-    starter: { name: 'Starter', inr: 499, usd: 7, maxUsers: 10, recordsPerUser: 5000, storageGbPerUser: 2, features: ['export', 'gst', 'twofactor'], blurb: 'For small teams' },
-    growth: { name: 'Growth', inr: 899, usd: 14, maxUsers: 100, recordsPerUser: 20000, storageGbPerUser: 5, features: ['export', 'gst', 'twofactor', 'audit', 'tally', 'reminders'], blurb: 'For growing businesses', popular: true },
-    business: { name: 'Business', inr: 1699, usd: 26, maxUsers: 1000, recordsPerUser: 100000, storageGbPerUser: 10, features: ['export', 'gst', 'twofactor', 'audit', 'tally', 'reminders', 'branding'], blurb: 'For multi-team operations' },
+    starter: { name: 'Starter', inr: 499, usd: 9, maxUsers: 10, recordsPerUser: 5000, storageGbPerUser: 2, features: ['export', 'gst', 'twofactor'], blurb: 'For small teams' },
+    growth: { name: 'Growth', inr: 899, usd: 19, maxUsers: 100, recordsPerUser: 20000, storageGbPerUser: 5, features: ['export', 'gst', 'twofactor', 'audit', 'tally', 'reminders'], blurb: 'For growing businesses', popular: true },
+    business: { name: 'Business', inr: 1699, usd: 39, maxUsers: 1000, recordsPerUser: 100000, storageGbPerUser: 10, features: ['export', 'gst', 'twofactor', 'audit', 'tally', 'reminders', 'branding'], blurb: 'For multi-team operations' },
   },
   volume: [{ from: 50, pct: 20 }, { from: 25, pct: 15 }, { from: 10, pct: 8 }], // seat discounts, largest first
   storage: { inr: 20, usd: 0.25 }, // extra storage, per GB per month, beyond what the plan includes
@@ -20,8 +20,8 @@ export const DEFAULT_PRICING = {
 };
 
 export const FEATURE_LABELS = {
-  export: 'CSV export and full backup', gst: 'GSTR-1 export for your CA', twofactor: 'Two-step sign-in',
-  audit: 'Activity audit log', tally: 'Tally export (vouchers XML)', reminders: 'Morning email of the day’s moves',
+  export: 'CSV export and full backup', gst: 'Tax report for your accountant (GSTR-1 in India)', twofactor: 'Two-step sign-in',
+  audit: 'Activity audit log', tally: 'Tally export (India)', reminders: 'Morning email of the day’s moves',
   branding: 'Your logo and colours (white label)',
 };
 

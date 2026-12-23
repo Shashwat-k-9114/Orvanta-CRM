@@ -1,6 +1,7 @@
 // GSTR-1 for a month, in the CSV layout of the GST offline tool: B2B, B2CL, B2CS and the HSN summary.
 // It prepares the return for the business's CA; it does not file it.
-import { computeTotals, round2 } from '../shared/money.js';
+import { computeTotals, round2, roundMoney } from '../shared/money.js';
+import { region } from '../shared/region.js';
 import { GST_STATES, gstState, cleanId } from '../shared/taxids.js';
 import { MANAGERS } from '../shared/schema.js';
 import { entitlement, featureBlock } from '../shared/pricing.js';
@@ -159,7 +160,7 @@ export async function tallyXml(api, month) {
     out.push(voucher({ date: inv.date, number: inv.number, party, narration: `Invoice ${inv.number}`, taxable: t.taxable, cgst: t.cgst, sgst: t.sgst, igst: t.igst, total: t.total }));
   }
   for (const bill of await api.list('sales')) {
-    if (!String(bill.date).startsWith(month)) continue;
+    if (!String(bill.date).startsWith(month) || bill.status === 'cancelled') continue;
     const tax = Number(bill.taxAmount) || 0;
     const party = bill.status === 'due' ? (customers[bill.customerId]?.name || bill.customerName || 'Sundry customer') : TALLY_LEDGERS.cash;
     if (party !== TALLY_LEDGERS.cash) parties.add(party);
@@ -171,11 +172,65 @@ export async function tallyXml(api, month) {
   return { vouchers: out.length, parties: parties.size, body };
 }
 
+/**
+ * The sales tax a business collected between two dates, by rate: what a VAT, GST or sales tax return asks for.
+ * Invoices are tax-exclusive and bills tax-inclusive, so both are brought to the same footing. Used outside India.
+ */
+export async function taxSummary(api, from, to) {
+  for (const d of [from, to]) if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) fail(400, 'Choose the first and last day');
+  const inside = (d) => d >= from && d <= to;
+  const rates = new Map();
+  const rows = [];
+  const add = (rate, taxable, tax, sign = 1) => {
+    const r = rates.get(rate) || { rate, taxable: 0, tax: 0 };
+    r.taxable = roundMoney(r.taxable + sign * taxable); r.tax = roundMoney(r.tax + sign * tax);
+    rates.set(rate, r);
+  };
+  const people = Object.fromEntries((await api.list('customers')).map((c) => [c.id, c]));
+  for (const inv of await api.list('invoices')) {
+    if (!inside(inv.date) || inv.status === 'cancelled' || inv.docType === 'proforma') continue;
+    const t = computeTotals(inv);
+    add(Number(inv.gstRate) || 0, t.taxable, t.gst);
+    rows.push({ date: inv.date, number: inv.number, customer: people[inv.customerId]?.name || '', taxId: people[inv.customerId]?.gstin || '', net: t.taxable, tax: t.gst, total: t.total });
+  }
+  for (const bill of await api.list('sales')) {
+    if (!inside(bill.date) || bill.status === 'cancelled') continue;
+    const gross = bill.lines.reduce((s, l) => s + l.qty * l.price, 0);
+    const factor = gross ? bill.total / gross : 0;
+    for (const l of bill.lines) {
+      const rate = Number(l.gstRate) || 0;
+      const value = l.qty * l.price * factor;
+      const net = value / (1 + rate / 100);
+      add(rate, net, value - net);
+    }
+    rows.push({ date: bill.date, number: bill.number, customer: bill.customerName || '', taxId: people[bill.customerId]?.gstin || '', net: roundMoney(bill.total - (Number(bill.taxAmount) || 0)), tax: Number(bill.taxAmount) || 0, total: bill.total });
+  }
+  if (api.schema.creditnotes) {
+    for (const n of await api.list('creditnotes')) {
+      if (!inside(n.date)) continue;
+      const tax = Number(n.gstAmount) || 0;
+      const net = (Number(n.amount) || 0) - tax;
+      add(net ? Math.round((tax / net) * 1000) / 10 : 0, net, tax, -1);
+      rows.push({ date: n.date, number: n.number, customer: people[n.customerId]?.name || '', taxId: people[n.customerId]?.gstin || '', net: -net, tax: -tax, total: -n.amount });
+    }
+  }
+  const byRate = [...rates.values()].sort((a, b) => b.rate - a.rate);
+  const sum = (k) => roundMoney(byRate.reduce((s, r) => s + r[k], 0));
+  return { from, to, byRate, net: sum('taxable'), tax: sum('tax'), rows: rows.sort((a, b) => a.date.localeCompare(b.date)) };
+}
+
 export async function gstRoutes(request, env, { user, org }, kind) {
   if (request.method !== 'GET') fail(405, 'Method not allowed');
   if (![...MANAGERS, 'accounts'].includes(user.role)) fail(403, 'Only owners, managers and accounts can export accounts');
   const ent = entitlement(org, await loadPricing(env.db));
   const month = new URL(request.url).searchParams.get('month') || '';
+  if (kind === 'summary') {
+    const q = new URL(request.url).searchParams;
+    const out = await taxSummary(store(env.db, org), q.get('from') || '', q.get('to') || '');
+    await audit(env.db, org.id, user, 'export', 'tax report', null, `${out.from} to ${out.to}`);
+    return json(out);
+  }
+  if (!region().india) fail(404, 'This report is for businesses in India');
   if (kind === 'gstr1') {
     const block = featureBlock(ent, 'gst');
     if (block) fail(402, block);

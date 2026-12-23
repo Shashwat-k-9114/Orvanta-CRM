@@ -5,7 +5,7 @@ import { database, files, statements } from '../server/db.js';
 import { handleApi } from '../server/app.js';
 import { ean13 } from '../server/ops.js';
 import { BRAND } from '../shared/brand.js';
-import { todayIST } from '../shared/money.js';
+import { todayLocal } from '../shared/money.js';
 
 async function app() {
   const pg = new PGlite();
@@ -80,8 +80,8 @@ test('field sales and school ERP', async () => {
 
   const school = await a.tenant('education');
   const s = await school.ok('POST', 'r/customers', { name: 'Diya', batch: 'Grade 5' });
-  await school.ok('POST', 'x/attendance', { date: todayIST(), marks: { [s.id]: 'present' } });
-  await school.ok('POST', 'x/attendance', { date: todayIST(), marks: { [s.id]: 'absent' } });
+  await school.ok('POST', 'x/attendance', { date: todayLocal(), marks: { [s.id]: 'present' } });
+  await school.ok('POST', 'x/attendance', { date: todayLocal(), marks: { [s.id]: 'absent' } });
   const marked = (await school.ok('GET', 'r/attendance')).items;
   assert.deepEqual([marked.length, marked[0].status], [1, 'absent']);
 

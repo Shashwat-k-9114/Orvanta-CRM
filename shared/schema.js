@@ -2,6 +2,8 @@
 import { INDUSTRIES } from './industries.js';
 import { STOCK_DEFAULT, STOCK_KEYS, STOCK_MODULES } from './specialist.js';
 import { cleanId, idProblem, GST_STATES } from './taxids.js';
+import { INDIA } from './region.js';
+import { localiseSchema } from './localise.js';
 
 /** Place of supply choices, e.g. "27-Maharashtra", in alphabetical order of state name. */
 export const STATE_OPTIONS = Object.entries(GST_STATES).sort((a, b) => a[1].localeCompare(b[1])).map(([code, name]) => `${code}-${name}`);
@@ -147,9 +149,14 @@ const toField = (spec) => (typeof spec === 'string' ? field(spec) : spec);
 const cache = new Map();
 
 /** The full set of resources for one industry. */
-export function buildSchema(industry, { stock } = {}) {
+export function buildSchema(industry, { stock, region = INDIA } = {}) {
   const pack = INDUSTRIES[industry] || INDUSTRIES.general;
   const withStock = typeof stock === 'boolean' ? stock : STOCK_DEFAULT.has(pack.slug);
+  if (!region.india) {
+    const own = `${pack.slug}:${withStock ? 1 : 0}:${region.code}:${region.taxRate}`;
+    if (!cache.has(own)) cache.set(own, localiseSchema(buildSchema(industry, { stock: withStock }), region));
+    return cache.get(own);
+  }
   const key = `${pack.slug}:${withStock ? 1 : 0}`;
   if (cache.has(key)) return cache.get(key);
   const out = core(pack);
@@ -235,7 +242,7 @@ export function validate(def, input, { partial = false } = {}) {
 
 const pad = (n) => String(n).padStart(2, '0');
 /** A date typed the Indian way (31-12-2026, 31/12/26, 31.12.2026), ISO, or an Excel serial number, as YYYY-MM-DD. */
-export function parseDate(v) {
+export function parseDate(v, { monthFirst = false } = {}) {
   if (v === undefined || v === null || v === '') return v;
   if (typeof v === 'number' || /^\d{5}(\.\d+)?$/.test(String(v).trim())) {
     const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(Number(v)) * 86400000);
@@ -247,6 +254,8 @@ export function parseDate(v) {
   m = s.match(/^(\d{1,2})[-/. ](\d{1,2}|[A-Za-z]{3,9})[-/. ,]+(\d{2,4})$/);
   if (m) {
     const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+    // 12/31/2026 is how Americans write it; day first everywhere else.
+    if (monthFirst && /^\d+$/.test(m[2])) m = [m[0], m[2], m[1], m[3]];
     const mon = /^\d+$/.test(m[2]) ? Number(m[2]) : months.indexOf(m[2].slice(0, 3).toLowerCase()) + 1;
     const year = m[3].length === 2 ? 2000 + Number(m[3]) - (Number(m[3]) > 50 ? 100 : 0) : Number(m[3]);
     const out = `${year}-${pad(mon)}-${pad(m[1])}`;
@@ -254,6 +263,13 @@ export function parseDate(v) {
     if (mon >= 1 && !Number.isNaN(check) && check.toISOString().slice(0, 10) === out) return out;
   }
   return s;
+}
+
+/** "₹1,200.50", "1.200,50 €" or "AED 1200" as a plain number string, using the locale's decimal mark. */
+function amount(v, locale = 'en-IN') {
+  const decimal = new Intl.NumberFormat(locale).formatToParts(1.5).find((p) => p.type === 'decimal')?.value || '.';
+  const digits = String(v).replace(/^\s*rs\.?/i, '').replace(/[^\d.,\-]/g, '');
+  return decimal === ',' ? digits.replace(/\./g, '').replace(',', '.') : digits.replace(/,/g, '');
 }
 
 const loose = (v) => String(v).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -268,15 +284,15 @@ export function matchOption(f, v) {
 }
 
 /** Tidy one row from a spreadsheet before it is validated: dates, choices, yes/no and amounts written with commas or ₹. */
-export function coerceRow(def, row) {
+export function coerceRow(def, row, options = {}) {
   const out = { ...row };
   for (const f of def.fields) {
     const v = out[f.name];
     if (v === undefined || v === null || v === '') continue;
-    if (f.type === 'date') out[f.name] = parseDate(v);
+    if (f.type === 'date') out[f.name] = parseDate(v, options);
     else if (f.type === 'select') out[f.name] = matchOption(f, v);
     else if (f.type === 'boolean') out[f.name] = /^(y|yes|true|1|haan|ha)$/i.test(String(v).trim());
-    else if ((f.type === 'number' || f.type === 'money') && typeof v === 'string') out[f.name] = v.replace(/[₹,\s]/g, '').replace(/^rs\.?/i, '');
+    else if ((f.type === 'number' || f.type === 'money') && typeof v === 'string') out[f.name] = amount(v, options.locale);
     else if (f.type === 'lines' && typeof v === 'string') out[f.name] = v.split(/[;\n]/).map((x) => x.trim()).filter(Boolean);
     else if (typeof v === 'number' && !['number', 'money'].includes(f.type)) out[f.name] = String(v);
   }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { database, files, statements } from '../server/db.js';
 import { handleApi } from '../server/app.js';
-import { todayIST } from '../shared/money.js';
+import { todayLocal } from '../shared/money.js';
 
 test('moves rank money first, carry messages, can be done or snoozed, and respect roles', async () => {
   const pg = new PGlite();
@@ -27,7 +27,7 @@ test('moves rank money first, carry messages, can be done or snoozed, and respec
   const buyer = await shop('POST', 'r/customers', { name: 'Ravi Kumar', phone: '9000000001' });
   const item = await shop('POST', 'r/products', { name: 'Rice', price: 500, stock: 3, reorderLevel: 5 });
   await shop('POST', 'x/sale', { items: [{ productId: item.id, qty: 2 }], mode: 'credit', customerId: buyer.id });
-  await shop('POST', 'r/leads', { name: 'New Lead', stage: 'new', nextFollowUp: todayIST() });
+  await shop('POST', 'r/leads', { name: 'New Lead', stage: 'new', nextFollowUp: todayLocal() });
 
   let moves = await shop('GET', 'moves');
   assert.equal(moves.items[0].kind, 'money');
