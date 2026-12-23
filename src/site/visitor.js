@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { COUNTRIES, regionOf, setRegionResolver } from '../../shared/region.js';
 
 const KEY = 'orvanta-country';
-const EVENT = 'orvanta-country';
+const EVENT = 'knightarc-country';
 
 function guess() {
   try { const saved = localStorage.getItem(KEY); if (COUNTRIES[saved]) return saved; } catch { /* private mode */ }

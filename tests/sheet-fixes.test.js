@@ -129,7 +129,7 @@ test('Billing counter refuses to sell more than is in stock', async () => {
 test('Email confirmation: link sent on signup confirms the address once', async () => {
   const sent = [];
   const fakeFetch = async (url, init) => { sent.push(JSON.parse(init.body)); return new Response('{}', { status: 200 }); };
-  const { tenant } = await app({ RESEND_API_KEY: 'k', EMAIL_FROM: 'Orvanta <hi@x.test>', fetch: fakeFetch, SITE_URL: 'https://x.test' });
+  const { tenant } = await app({ RESEND_API_KEY: 'k', EMAIL_FROM: 'KnightArc <hi@x.test>', fetch: fakeFetch, SITE_URL: 'https://x.test' });
   const t = await tenant('general', 'new@t.test');
   const mail = sent.find((m) => m.subject.includes('Confirm'));
   assert.ok(mail, 'verification email sent');

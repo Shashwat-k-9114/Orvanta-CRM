@@ -112,8 +112,8 @@ async function sendVerification(env, user, request) {
   const site = (env.SITE_URL || new URL(request.url).origin).replace(/\/$/, '');
   return sendEmail(env, {
     to: user.email,
-    subject: 'Confirm your email for Orvanta',
-    text: `Hi ${user.name},\n\nPlease confirm this is your email address, so we can send you password resets and your morning list:\n${site}/verify?token=${token}\n\nThe link works for 3 days. If you did not sign up for Orvanta, ignore this email.\n\nOrvanta`,
+    subject: 'Confirm your email for KnightArc',
+    text: `Hi ${user.name},\n\nPlease confirm this is your email address, so we can send you password resets and your morning list:\n${site}/verify?token=${token}\n\nThe link works for 3 days. If you did not sign up for KnightArc, ignore this email.\n\nKnightArc`,
   });
 }
 

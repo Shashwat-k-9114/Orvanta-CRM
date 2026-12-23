@@ -15,7 +15,7 @@ async function app(extra = {}) {
   for (const s of statements()) await pg.query(s);
   const db = database(async (sql, params) => (await pg.query(sql, params)).rows);
   const sent = [];
-  const env = { db, files: files(db), SETUP_TOKEN: 't', SITE_URL: 'https://orvanta.test', ...extra };
+  const env = { db, files: files(db), SETUP_TOKEN: 't', SITE_URL: 'https://knightarc.test', ...extra };
   env.fetch = async (url, init) => {
     sent.push({ url, body: JSON.parse(init.body) });
     if (url.includes('payment_links')) return new Response(JSON.stringify({ id: 'plink_1', short_url: 'https://rzp.io/l/x' }), { status: 200 });
@@ -57,7 +57,7 @@ test('connections: WhatsApp sends through the business account; IndiaMART leads 
   const a = await app();
   const t = await a.tenant('general');
   assert.equal((await t('POST', 'connectors/whatsapp/send', { to: '9876543210', text: 'Hi' })).status, 400, 'not connected yet');
-  const saved = await t.ok('PUT', 'connectors', { whatsapp: { phoneNumberId: '1234567890', token: 'EAAG-secret-token', template: 'orvanta_message', autoRemind: true }, indiamart: { key: 'imkey-123456' } });
+  const saved = await t.ok('PUT', 'connectors', { whatsapp: { phoneNumberId: '1234567890', token: 'EAAG-secret-token', template: 'knightarc_message', autoRemind: true }, indiamart: { key: 'imkey-123456' } });
   assert.equal(saved.whatsapp.connected, true);
   assert.ok(saved.whatsapp.token.startsWith('••') && !JSON.stringify(saved).includes('secret-token'), 'token never comes back');
   assert.equal((await t.ok('GET', 'me')).org.connected.whatsapp, true);
@@ -73,7 +73,7 @@ test('connections: WhatsApp sends through the business account; IndiaMART leads 
   const wa = a.sent.find((s) => s.url.includes('graph.facebook.com'));
   assert.match(wa.url, /\/1234567890\/messages$/);
   assert.equal(wa.body.to, '919876543210');
-  assert.equal(wa.body.template.name, 'orvanta_message');
+  assert.equal(wa.body.template.name, 'knightarc_message');
   assert.equal(wa.body.template.components[0].parameters[0].text, 'Your order is ready');
   assert.equal(wa.auth, 'Bearer EAAG-secret-token');
 

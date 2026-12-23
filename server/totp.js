@@ -44,5 +44,5 @@ export async function checkTotp(secret, code, now = Date.now()) {
   return null;
 }
 
-export const otpauthUrl = (secret, email, issuer = 'Orvanta') =>
+export const otpauthUrl = (secret, email, issuer = 'KnightArc') =>
   `otpauth://totp/${encodeURIComponent(`${issuer}:${email}`)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;

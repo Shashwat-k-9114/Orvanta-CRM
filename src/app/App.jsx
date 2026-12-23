@@ -137,7 +137,7 @@ function PlanBanner() {
 class ScreenGuard extends Component {
   constructor(props) { super(props); this.state = { failed: null }; }
   static getDerivedStateFromError(error) { return { failed: error }; }
-  componentDidCatch(error) { console.error('[Orvanta] screen failed', error); }
+  componentDidCatch(error) { console.error('[KnightArc] screen failed', error); }
   componentDidUpdate(prev) { if (prev.path !== this.props.path && this.state.failed) this.setState({ failed: null }); }
   render() {
     if (!this.state.failed) return this.props.children;
