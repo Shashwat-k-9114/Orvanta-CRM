@@ -17,7 +17,7 @@ function fakeBucket() {
     if (init.method === 'DELETE') { objects.delete(path); return new Response(null, { status: 204 }); }
     return new Response('', { status: 400 });
   };
-  const bucket = r2From({ R2_ACCOUNT_ID: 'acct', R2_ACCESS_KEY_ID: 'key', R2_SECRET_ACCESS_KEY: 'secret', R2_BUCKET: 'orvanta' }, fetcher);
+  const bucket = r2From({ R2_ACCOUNT_ID: 'acct', R2_ACCESS_KEY_ID: 'key', R2_SECRET_ACCESS_KEY: 'secret', R2_BUCKET: 'knightarc' }, fetcher);
   return { bucket, objects, calls };
 }
 
@@ -40,7 +40,7 @@ test('R2: uploads go to the bucket, reads and deletes follow, old database files
   const { bucket, objects, calls } = fakeBucket();
   const store = files(d, bucket);
   await store.put('org1', 'new.txt', 'text/plain', Buffer.from('x'.repeat(5000)));
-  assert.ok(objects.has('/orvanta/org1/new.txt'), 'new upload is in R2');
+  assert.ok(objects.has('/knightarc/org1/new.txt'), 'new upload is in R2');
   assert.equal((await d.one("SELECT data, location FROM files WHERE key = 'new.txt'")).location, 'r2');
   assert.equal((await d.one("SELECT data FROM files WHERE key = 'new.txt'")).data, null, 'no bytes in the database');
   assert.equal((await store.get('org1', 'new.txt')).toString(), 'x'.repeat(5000), 'gzip round trip');
@@ -49,14 +49,14 @@ test('R2: uploads go to the bucket, reads and deletes follow, old database files
 
   const moved = await store.moveToR2(10);
   assert.deepEqual(moved, { moved: 1, left: 0, configured: true });
-  assert.ok(objects.has('/orvanta/org1/old.txt'));
+  assert.ok(objects.has('/knightarc/org1/old.txt'));
   assert.equal((await store.get('org1', 'old.txt')).toString(), 'saved before R2');
   assert.equal(await store.used('org1') > 0, true);
 
   await store.delete('org1', 'new.txt');
-  assert.ok(!objects.has('/orvanta/org1/new.txt'));
+  assert.ok(!objects.has('/knightarc/org1/new.txt'));
   assert.equal(await store.get('org1', 'new.txt'), null);
-  assert.ok(calls.every((c) => c.url.startsWith('https://acct.r2.cloudflarestorage.com/orvanta/')));
+  assert.ok(calls.every((c) => c.url.startsWith('https://acct.r2.cloudflarestorage.com/knightarc/')));
   assert.deepEqual(await files(d).moveToR2(), { moved: 0, left: null, configured: false });
 });
 

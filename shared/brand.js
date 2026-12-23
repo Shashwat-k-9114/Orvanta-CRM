@@ -3,10 +3,10 @@
 export const hasEmail = () => !BRAND.email.endsWith('.example');
 
 export const BRAND = {
-  name: 'Orvanta',
+  name: 'KnightArc',
   tagline: 'Know your next move',
-  description: 'Orvanta is a CRM and operations platform with ready-made editions for clinics, hospitals, shops, restaurants, hotels, factories, travel companies, startups and more.',
-  email: 'hello@orvanta.example',
+  description: 'KnightArc is a CRM and operations platform with ready-made editions for clinics, hospitals, shops, restaurants, hotels, factories, travel companies, startups and more.',
+  email: 'hello@knightarc.example',
   siteUrl: 'http://localhost:4000',
   country: 'IN',
   // Where subscribers pay us. Settings → UPI ID (in our own account) overrides this.

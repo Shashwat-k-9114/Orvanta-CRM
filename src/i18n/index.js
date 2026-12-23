@@ -9,7 +9,7 @@ export const LANGUAGES = {
 export const MESSAGE_LANGUAGES = { ...LANGUAGES, fr: { name: 'Français' }, de: { name: 'Deutsch' }, pt: { name: 'Português' } };
 const LOAD = { hi: () => import('./hi.js'), es: () => import('./es.js'), ar: () => import('./ar.js') };
 const KEY = 'lang';
-const EVENT = 'orvanta-lang';
+const EVENT = 'knightarc-lang';
 
 let lang = 'en';
 let words = {};

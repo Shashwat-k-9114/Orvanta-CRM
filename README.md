@@ -1,6 +1,6 @@
-# Orvanta
+# KnightArc
 
-Multi-tenant CRM and operations platform with industry editions, a marketing website and a platform console for running the business that sells it. "Orvanta" is a working name.
+Multi-tenant CRM and operations platform with industry editions, a marketing website and a platform console for running the business that sells it.
 
 ## Run it
 

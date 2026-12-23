@@ -244,7 +244,7 @@ function Connections() {
         <p className="muted">Send messages from your own WhatsApp Business number instead of opening WhatsApp each time, and send appointment reminders automatically the day before. You need a Meta WhatsApp Business account and an approved message template with one variable, {'{{1}}'}, for the whole message.</p>
         <label>Phone number ID<input autoComplete="off" inputMode="numeric" disabled={!owner} value={wa.phoneNumberId} onChange={(e) => setWa({ ...wa, phoneNumberId: e.target.value })} /></label>
         <label>Permanent access token<input type="password" autoComplete="off" disabled={!owner} placeholder={data.whatsapp.token || ''} value={wa.token?.startsWith('••') ? '' : wa.token || ''} onChange={(e) => setWa({ ...wa, token: e.target.value })} /></label>
-        <label>Template name<input autoComplete="off" disabled={!owner} placeholder="e.g. orvanta_message" value={wa.template} onChange={(e) => setWa({ ...wa, template: e.target.value })} /></label>
+        <label>Template name<input autoComplete="off" disabled={!owner} placeholder="e.g. knightarc_message" value={wa.template} onChange={(e) => setWa({ ...wa, template: e.target.value })} /></label>
         <label>Template language<select disabled={!owner} value={wa.language} onChange={(e) => setWa({ ...wa, language: e.target.value })}>{[['en', 'English'], ['en_US', 'English (US)'], ['en_GB', 'English (UK)'], ['hi', 'हिन्दी'], ['es', 'Español'], ['fr', 'Français'], ['de', 'Deutsch'], ['pt_BR', 'Português (Brasil)'], ['pt_PT', 'Português (Portugal)'], ['ar', 'العربية']].map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
         <label className="check"><input type="checkbox" disabled={!owner} checked={wa.autoRemind} onChange={(e) => setWa({ ...wa, autoRemind: e.target.checked })} /> Send reminders for tomorrow's appointments and bookings every morning</label>
         {owner && <div className="row-actions"><button className="b primary" disabled={busy}>Save</button>{data.whatsapp.connected && <button type="button" className="b ghost danger" disabled={busy} onClick={() => save({ whatsapp: { disconnect: true } }, 'WhatsApp disconnected')}>Disconnect</button>}</div>}
@@ -288,7 +288,7 @@ function TwoFactor() {
         <>
           <p><b>It is on.</b> Save these recovery codes somewhere safe. Each works once if you lose your phone. They will not be shown again.</p>
           <pre className="codes">{recovery.join('\n')}</pre>
-          <button className="b" onClick={() => download('orvanta-recovery-codes.txt', recovery.join('\n'), 'text/plain')}>Download codes</button>
+          <button className="b" onClick={() => download('knightarc-recovery-codes.txt', recovery.join('\n'), 'text/plain')}>Download codes</button>
         </>
       ) : user.twoFactor ? (
         <form onSubmit={turnOff}>
@@ -300,7 +300,7 @@ function TwoFactor() {
       ) : setup ? (
         <form onSubmit={confirm}>
           <p>Scan this with Google Authenticator, Microsoft Authenticator or any authenticator app, then enter the 6-digit code it shows.</p>
-          <img src={qr} alt="QR code to add Orvanta to your authenticator app" width="180" height="180" style={{ imageRendering: 'pixelated' }} />
+          <img src={qr} alt="QR code to add KnightArc to your authenticator app" width="180" height="180" style={{ imageRendering: 'pixelated' }} />
           <p><a className="b" href={setup.url}>Open in authenticator app</a> <span className="muted">on this phone</span></p>
           <p className="muted">Can’t scan or open it? Enter this key in the app: <code>{setup.secret.match(/.{1,4}/g).join(' ')}</code> <button type="button" className="b ghost" onClick={() => navigator.clipboard.writeText(setup.secret).then(() => toast('Key copied'))}>Copy key</button></p>
           <label>6-digit code<input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" required value={code} onChange={(e) => setCode(e.target.value)} /></label>

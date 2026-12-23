@@ -133,7 +133,7 @@ export async function subscriptionInvoice(db, us, user, pricing, before, after) 
   const owner = await db.one("SELECT name, email FROM users WHERE org_id = ? AND role = 'owner' ORDER BY created_at LIMIT 1", after.id);
   let customer = (await api.list('customers')).find((c) => c.tenantId === after.id);
   if (!customer) {
-    customer = await api.create('customers', { name: theirs.legalName || after.name, email: owner?.email || '', phone: theirs.phone || '', gstin: regionOf(after.settings).india ? theirs.gstin || '' : '', notes: `Orvanta account ${after.id}${regionOf(after.settings).india ? '' : `. ${countryName(regionOf(after.settings).country)}${theirs.gstin ? `, tax ID ${theirs.gstin}` : ''}`}`, tenantId: after.id }, user);
+    customer = await api.create('customers', { name: theirs.legalName || after.name, email: owner?.email || '', phone: theirs.phone || '', gstin: regionOf(after.settings).india ? theirs.gstin || '' : '', notes: `KnightArc account ${after.id}${regionOf(after.settings).india ? '' : `. ${countryName(regionOf(after.settings).country)}${theirs.gstin ? `, tax ID ${theirs.gstin}` : ''}`}`, tenantId: after.id }, user);
   }
   const start = before.paid_until && before.paid_until >= todayLocal() ? addDay(before.paid_until) : todayLocal();
   const plan = pricing.plans[after.plan];

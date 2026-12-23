@@ -21,7 +21,7 @@ export async function icalFeed(env, key, roomId) {
   const stays = (await api.list('stays')).filter((s) => (s.roomId === room.id || (!s.roomId && String(s.room).trim() === String(room.name).trim()))
     && !['cancelled', 'checked-out'].includes(s.status) && s.checkOut > today && s.checkIn && s.checkOut);
   const stamp = `${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`;
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Orvanta//Rooms//EN', 'CALSCALE:GREGORIAN', `X-WR-CALNAME:${String(room.name).replace(/[,;\n]/g, ' ')}`];
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//KnightArc//Rooms//EN', 'CALSCALE:GREGORIAN', `X-WR-CALNAME:${String(room.name).replace(/[,;\n]/g, ' ')}`];
   for (const s of stays) lines.push('BEGIN:VEVENT', `UID:${s.id}@orvanta`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${ymd(s.checkIn)}`, `DTEND;VALUE=DATE:${ymd(s.checkOut)}`, 'SUMMARY:Not available', 'END:VEVENT');
   lines.push('END:VCALENDAR');
   return new Response(`${lines.join('\r\n')}\r\n`, { headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'no-store' } });

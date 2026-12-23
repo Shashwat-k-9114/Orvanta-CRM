@@ -165,7 +165,7 @@ export function Verify() {
       <Logo />
       <h1>Confirm your email</h1>
       {state.busy && <p>Checking your link…</p>}
-      {state.done && <p className="ok" role="status">Thank you, your email is confirmed. <Link to="/app">Open Orvanta</Link></p>}
+      {state.done && <p className="ok" role="status">Thank you, your email is confirmed. <Link to="/app">Open KnightArc</Link></p>}
       {state.error && <p className="err" role="alert">{state.error}</p>}
     </div></main>
   );

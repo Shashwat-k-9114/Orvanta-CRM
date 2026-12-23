@@ -152,7 +152,7 @@ test('subscription GST: our invoice splits CGST/SGST or IGST once we are registe
   const a = await app();
   const { gstinCheckChar } = await import('../shared/taxids.js');
   const ours = `06ABCPE1234F1Z${gstinCheckChar('06ABCPE1234F1Z')}`;
-  await a.platform.ok('PUT', 'org', { company: { legalName: 'Orvanta Pvt Ltd', gstin: ours } });
+  await a.platform.ok('PUT', 'org', { company: { legalName: 'KnightArc Pvt Ltd', gstin: ours } });
   const t = await a.tenant('retail');
   await t.ok('PUT', 'org', { company: { gstin: '27AAPFU0939F1ZV' } });
   const id = (await a.platform.ok('GET', 'platform/overview')).tenants[0].id;

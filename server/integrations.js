@@ -10,7 +10,7 @@ import { dailyConnectors } from './connectors.js';
 
 const http = (env) => env.fetch || fetch;
 const hexOf = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
-const site = (env) => (env.SITE_URL || 'https://orvanta-crm.vercel.app').replace(/\/$/, '');
+const site = (env) => (env.SITE_URL || 'https://knightarc.vercel.app').replace(/\/$/, '');
 
 /* ---------------- email ---------------- */
 
@@ -40,8 +40,8 @@ export async function forgotPassword(request, env) {
     await env.db.run('INSERT INTO resets (token_hash, user_id, expires_at) VALUES (?,?,?)', await sha256(token), user.id, Math.floor(Date.now() / 1000) + 3600);
     await sendEmail(env, {
       to: user.email,
-      subject: 'Reset your Orvanta password',
-      text: `Hi ${user.name},\n\nUse this link within an hour to choose a new password:\n${site(env)}/reset?token=${token}\n\nIf you did not ask for this, ignore this email; your password stays the same.\n\nOrvanta`,
+      subject: 'Reset your KnightArc password',
+      text: `Hi ${user.name},\n\nUse this link within an hour to choose a new password:\n${site(env)}/reset?token=${token}\n\nIf you did not ask for this, ignore this email; your password stays the same.\n\nKnightArc`,
     });
   }
   return json({ ok: true, email: emailOn(env) });
@@ -72,7 +72,7 @@ export async function paymentLink(env, org, owner, request) {
     headers: { authorization: `Basic ${btoa(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`)}`, 'content-type': 'application/json' },
     body: JSON.stringify({
       amount: Math.round(request.amount * 100), currency: 'INR', accept_partial: false,
-      description: `Orvanta ${request.plan}, ${request.seats} users${request.extraStorageGb ? ` + ${request.extraStorageGb} GB` : ''}, billed ${request.cycle}`,
+      description: `KnightArc ${request.plan}, ${request.seats} users${request.extraStorageGb ? ` + ${request.extraStorageGb} GB` : ''}, billed ${request.cycle}`,
       reference_id: `${org.id.slice(0, 8)}-${Date.now()}`,
       customer: { name: owner.name, email: owner.email },
       notify: { email: true, sms: false }, reminder_enable: true,
@@ -189,15 +189,15 @@ export async function dailyJob(request, env, buildMoves, { hourly = false } = {}
       if (!owner) continue;
       const e = entitlement(org, pricing, today);
       if (e.state === 'trial' && [inDays(3), today].includes(org.trial_ends)) {
-        sent += await sendEmail(env, { to: owner.email, subject: org.trial_ends === today ? 'Your Orvanta trial ends today' : 'Your Orvanta trial ends in 3 days',
-          text: `Hi ${owner.name},\n\nYour free trial for ${org.name} ends on ${org.trial_ends}. Choose a plan to keep working; your data stays safe either way.\n${site(env)}/app/billing\n\nOrvanta` }) ? 1 : 0;
+        sent += await sendEmail(env, { to: owner.email, subject: org.trial_ends === today ? 'Your KnightArc trial ends today' : 'Your KnightArc trial ends in 3 days',
+          text: `Hi ${owner.name},\n\nYour free trial for ${org.name} ends on ${org.trial_ends}. Choose a plan to keep working; your data stays safe either way.\n${site(env)}/app/billing\n\nKnightArc` }) ? 1 : 0;
       }
       if (e.features.includes('reminders')) {
         const { items, atStake } = await buildMoves(db, { user: { id: owner.id, name: owner.name, role: 'owner' }, org });
         if (!items.length) continue;
         const lines = items.slice(0, 8).map((m, i) => `${i + 1}. ${m.title} (${m.why})`).join('\n');
         sent += await sendEmail(env, { to: owner.email, subject: `${org.name}: ${items.length} moves today${atStake ? `, ${formatMoney(atStake, region(), true)} to collect` : ''}`,
-          text: `Good morning ${owner.name.split(' ')[0]},\n\n${lines}\n\nOpen Today to send the messages: ${site(env)}/app\n\nOrvanta` }) ? 1 : 0;
+          text: `Good morning ${owner.name.split(' ')[0]},\n\n${lines}\n\nOpen Today to send the messages: ${site(env)}/app\n\nKnightArc` }) ? 1 : 0;
       }
     } catch (e) { work.failed += 1; console.error('[cron] business failed', org.id, e.message); }
   }

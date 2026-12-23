@@ -16,7 +16,7 @@ async function app(extra = {}) {
   for (const s of statements()) await pg.query(s);
   const db = database(async (sql, params) => (await pg.query(sql, params)).rows);
   const sent = [];
-  const env = { db, files: files(db), SETUP_TOKEN: 't', SITE_URL: 'https://orvanta.test', ...extra };
+  const env = { db, files: files(db), SETUP_TOKEN: 't', SITE_URL: 'https://knightarc.test', ...extra };
   env.fetch = async (url, init) => {
     sent.push({ url, body: JSON.parse(init.body) });
     if (url.includes('payment_links')) return new Response(JSON.stringify({ id: 'plink_1', short_url: 'https://rzp.io/l/x' }), { status: 200 });
@@ -156,7 +156,7 @@ test('Razorpay: payment link, signed webhook activates once and raises our invoi
 });
 
 test('email: forgot-password link resets the password; daily job sends trial and morning emails', async () => {
-  const a = await app({ RESEND_API_KEY: 're_test', EMAIL_FROM: 'Orvanta <hi@orvanta.test>', CRON_SECRET: 'cron' });
+  const a = await app({ RESEND_API_KEY: 're_test', EMAIL_FROM: 'KnightArc <hi@knightarc.test>', CRON_SECRET: 'cron' });
   const t = await a.tenant('retail', 'reset@t.test');
   await a.client().ok('POST', 'auth/forgot', { email: 'reset@t.test' });
   const mail = a.sent.find((s) => s.url.includes('resend') && /Reset/.test(s.body.subject));
