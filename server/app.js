@@ -1,10 +1,12 @@
 import { connectorRoutes, whatsappOn, connectorsOf } from './connectors.js';
 import { icalFeed } from './ical.js';
 import { BRAND } from '../shared/brand.js';
-import { buildSchema, can, validate, MANAGERS } from '../shared/schema.js';
+import { can, validate, MANAGERS } from '../shared/schema.js';
 import { entitlement, PAID_PLANS, READ_ONLY_MESSAGE } from '../shared/pricing.js';
-import { todayIST } from '../shared/money.js';
-import { json, fail, HttpError, readJson, rateLimit, randomToken, uid, now } from './util.js';
+import { todayLocal } from '../shared/money.js';
+import { addDays, chargesTax, COUNTRIES, regionOf, region, currencySymbol } from '../shared/region.js';
+import { useRegion, withRegion } from './region.js';
+import { json, fail, HttpError, readJson, rateLimit, randomToken, uid, now, verifyPassword } from './util.js';
 import { store, audit, loadPricing } from './store.js';
 import { session, authRoutes, userRoutes, platformOrg, ip } from './auth.js';
 import { platformRoutes } from './platform.js';
@@ -34,6 +36,7 @@ async function publicLead(request, env, key) {
   const body = await readJson(request, 12000);
   const org = key ? await db.one('SELECT * FROM orgs WHERE public_key = ? AND suspended = 0', key) : await platformOrg(db);
   if (!org) fail(404, 'This form is not available');
+  useRegion(org);
   if (request.method === 'GET') return json({ name: org.name });
   if (body.website) return json({ ok: true }); // honeypot
   await rateLimit(db, `lead:${org.id}:${ip(request)}`, 8, 3600);
@@ -41,7 +44,7 @@ async function publicLead(request, env, key) {
   const api = store(db, org);
   const input = {
     name: text('name', 120), email: text('email', 200), phone: text('phone', 30), company: text('company', 200),
-    interest: text('interest', 200), message: text('message', 4000), source: 'website', priority: 'warm', nextFollowUp: todayIST(),
+    interest: text('interest', 200), message: text('message', 4000), source: 'website', priority: 'warm', nextFollowUp: todayLocal(),
   };
   if (!input.email && !input.phone) fail(400, 'Share a phone number or email so we can reply');
   const { data, error } = validate(api.schema.leads, input);
@@ -70,6 +73,7 @@ async function publicShare(request, env, token, action) {
   const row = await db.one('SELECT * FROM records WHERE share_token = ? AND deleted_at IS NULL', token);
   const org = row && await db.one('SELECT * FROM orgs WHERE id = ? AND suspended = 0', row.org_id);
   if (!org || !['quotations', 'invoices'].includes(row.type)) fail(404, 'This link is not valid');
+  useRegion(org);
   const api = store(db, org);
   const record = await api.get(row.type, row.id);
   if (action === 'accept') {
@@ -78,9 +82,9 @@ async function publicShare(request, env, token, action) {
     const name = String((await readJson(request, 2000)).name || '').trim().slice(0, 120);
     if (!name) fail(400, 'Type your name to accept');
     if (!['draft', 'sent'].includes(record.status)) fail(409, 'This can no longer be accepted');
-    if (record.validUntil && record.validUntil < todayIST()) fail(409, 'This has expired. Ask for a fresh one.');
+    if (record.validUntil && record.validUntil < todayLocal()) fail(409, 'This has expired. Ask for a fresh one.');
     await api.update(row.type, row.id, { status: 'accepted', acceptedAt: now(), acceptedBy: name }, null, 'client-accept');
-    await api.create('tasks', { title: `${record.number} accepted by ${name}`, due: todayIST(), status: 'open', priority: 'high', customerId: record.customerId }, null);
+    await api.create('tasks', { title: `${record.number} accepted by ${name}`, due: todayLocal(), status: 'open', priority: 'high', customerId: record.customerId }, null);
     return json({ ok: true });
   }
   const customer = record.customerId ? await api.get('customers', record.customerId) : null;
@@ -91,12 +95,13 @@ async function publicShare(request, env, token, action) {
     doc: sanitize(record),
     client: customer && { name: customer.name, company: customer.company, address: customer.address, gstin: customer.gstin },
     seller: { name: org.name, ...settings.company, ...(branded && settings.brand) },
+    region: { country: region().country, timezone: region().timezone },
   }, 200, { 'x-robots-tag': 'noindex' });
 }
 
 /* ---------------- records ---------------- */
 
-const unregistered = (org) => !JSON.parse(org.settings).company?.gstin;
+const unregistered = (org) => !chargesTax(JSON.parse(org.settings).company, regionOf(org.settings));
 const noTax = (def, org, data) => (def.shareable && unregistered(org) ? { ...data, gstRate: 0, tcsRate: 0 } : data);
 
 const clean = (def, input) => {
@@ -138,7 +143,7 @@ async function convert(api, user, type, id) {
     const q = source.quotationId ? await api.get('quotations', source.quotationId) : null;
     const items = q ? sanitize(q).items : [{ desc: source.title, qty: 1, price: Number(source.amount) || 0 }];
     return api.create('invoices', clean(api.schema.invoices, {
-      customerId: source.customerId, orderId: id, date: todayIST(), items,
+      customerId: source.customerId, orderId: id, date: todayLocal(), items,
       discount: q?.discount || 0, gstRate: q && !unregistered(api.org) ? q.gstRate || 0 : 0, supplyType: q?.supplyType || 'intra',
     }), user);
   }
@@ -256,8 +261,8 @@ async function dashboard(db, { user, org }) {
   const types = Object.keys(schema).filter((t) => can(schema, user.role, t, 'read') && !['activities', 'templates'].includes(t));
   const data = Object.fromEntries(await Promise.all(types.map(async (t) => [t, await api.list(t)])));
   const of = (t) => data[t] || [];
-  const today = todayIST();
-  const plus = (days) => todayIST(new Date(Date.now() + days * 86400000));
+  const today = todayLocal();
+  const plus = (days) => addDays(today, days);
   const sum = (list, fn) => list.reduce((a, x) => a + (Number(fn(x)) || 0), 0);
   const signed = (p) => (p.direction === 'refund' ? -1 : 1) * (Number(p.amount) || 0);
 
@@ -320,7 +325,7 @@ async function dashboard(db, { user, org }) {
 async function search(db, { user, org }, q) {
   const term = q.trim().toLowerCase();
   if (term.length < 2) return [];
-  const schema = buildSchema(org.industry, { stock: stockOn(org.industry, org.settings) });
+  const { schema } = store(db, org);
   const rows = await db.all('SELECT id, type, data FROM records WHERE org_id = ? AND deleted_at IS NULL AND strpos(lower(data), ?) > 0 ORDER BY updated_at DESC LIMIT 200', org.id, term);
   const customers = rows.length ? await store(db, org).list('customers') : [];
   return rows.filter((row) => schema[row.type] && row.type !== 'activities' && can(schema, user.role, row.type, 'read')).slice(0, 30).map((row) => {
@@ -352,10 +357,15 @@ async function orgInfo(db, { user, org }, env) {
     payTo: { ...(await payTo(db)), razorpay: !!env && razorpayOn(env) },
     email: !!env && emailOn(env),
     storageUsedMb: env?.files ? Math.round((await env.files.used(org.id)) / 104857.6) / 10 : null,
-    org: { id: org.id, name: org.name, industry: org.industry, publicKey: org.public_key, isPlatform: !!org.is_platform, company: settings.company || {}, brand: e.features.includes('branding') ? settings.brand || {} : {}, planRequest: settings.planRequest || null, trialEnds: org.trial_ends, paidUntil: org.paid_until, modules: { stock: stockOn(org.industry, settings) }, connected: { whatsapp: whatsappOn(org), indiamart: !!connectorsOf(org).indiamart?.key } },
+    org: { id: org.id, name: org.name, industry: org.industry, publicKey: org.public_key, isPlatform: !!org.is_platform, company: settings.company || {}, region: { country: region().country, timezone: region().timezone }, regionLocked: await hasMoney(db, org.id), currency: org.currency, deleteOn: settings.deleteOn || null, brand: e.features.includes('branding') ? settings.brand || {} : {}, planRequest: settings.planRequest || null, trialEnds: org.trial_ends, paidUntil: org.paid_until, modules: { stock: stockOn(org.industry, settings) }, connected: { whatsapp: whatsappOn(org), indiamart: !!connectorsOf(org).indiamart?.key } },
     entitlement: e,
     pricing: { ...pricing, coupons: undefined },
   };
+}
+
+/** Once money is recorded, changing currency would rewrite history, so the country is fixed. */
+async function hasMoney(db, orgId) {
+  return !!(await db.one("SELECT 1 AS x FROM records WHERE org_id = ? AND deleted_at IS NULL AND type IN ('invoices', 'sales', 'payments', 'creditnotes', 'expenses') LIMIT 1", orgId));
 }
 
 async function orgRoutes(request, env, current, action) {
@@ -367,23 +377,56 @@ async function orgRoutes(request, env, current, action) {
   const settings = JSON.parse(org.settings);
   const text = (v, n = 300) => String(v || '').trim().slice(0, n);
 
+  // Leaving: the workspace is erased 30 days after the owner asks, and they can change their mind until then.
+  if (action === 'delete') {
+    if (org.is_platform) fail(400, 'The platform account cannot be deleted here');
+    if (body.cancel) delete settings.deleteOn;
+    else {
+      const row = await db.one('SELECT pass FROM users WHERE id = ?', user.id);
+      await rateLimit(db, `delete:${user.id}`, 6, 900);
+      if (!(await verifyPassword(String(body.password || ''), row.pass))) fail(400, 'Password is wrong');
+      settings.deleteOn = addDays(todayLocal(), 30);
+    }
+    await db.run('UPDATE orgs SET settings = ? WHERE id = ?', JSON.stringify(settings), org.id);
+    await audit(db, org.id, user, 'update', 'organisation', org.id, body.cancel ? 'Deletion cancelled' : `Deletion requested for ${settings.deleteOn}`);
+    return json({ deleteOn: settings.deleteOn || null });
+  }
+
   if (action === 'plan') {
     const pricing = await loadPricing(db);
     if (!PAID_PLANS.includes(body.plan) || !pricing.plans[body.plan]) fail(400, 'Choose a plan');
     settings.planRequest = { plan: body.plan, seats: Math.min(1000, Math.max(1, Math.floor(Number(body.seats)) || 1)), extraStorageGb: Math.min(10000, Math.max(0, Math.floor(Number(body.extraStorageGb)) || 0)), cycle: body.cycle === 'monthly' ? 'monthly' : 'annual', coupon: text(body.coupon, 30), utr: text(body.utr, 40), at: now() };
     const max = pricing.plans[body.plan].maxUsers;
     if (settings.planRequest.seats > max) fail(400, `${pricing.plans[body.plan].name} allows up to ${max} users. Choose a bigger plan.`);
-    const quote = quotePrice(pricing, { ...settings.planRequest, gst: subscriptionGst(await payTo(db), settings.company) });
-    Object.assign(settings.planRequest, { amount: quote.total, subtotal: quote.subtotal, gst: quote.tax });
-    if (razorpayOn(env) && quote.total > 0) settings.planRequest.pay = await paymentLink(env, org, user, settings.planRequest);
+    const currency = region().india ? 'inr' : 'usd';
+    const quote = quotePrice(pricing, { ...settings.planRequest, currency, gst: subscriptionGst(await payTo(db), settings.company) });
+    Object.assign(settings.planRequest, { amount: quote.total, currency, subtotal: quote.subtotal, gst: quote.tax });
+    // Indian payment links are in rupees; other countries are invoiced in dollars and sent a payment link by us.
+    if (currency === 'inr' && razorpayOn(env) && quote.total > 0) settings.planRequest.pay = await paymentLink(env, org, user, settings.planRequest);
     const us = await platformOrg(db);
-    if (us) await store(db, us).create('tasks', { title: `Upgrade request: ${org.name} wants ${body.plan} × ${settings.planRequest.seats}${settings.planRequest.extraStorageGb ? ` + ${settings.planRequest.extraStorageGb} GB` : ''} (${settings.planRequest.cycle})`, due: todayIST(), status: 'open', priority: 'high', notes: `Contact ${user.name} <${user.email}>. Amount ₹${settings.planRequest.amount}.${settings.planRequest.utr ? ` Says paid, UTR ${settings.planRequest.utr}. Check your bank before activating.` : ''}` }, null);
+    if (us) await store(db, us).create('tasks', { title: `Upgrade request: ${org.name} wants ${body.plan} × ${settings.planRequest.seats}${settings.planRequest.extraStorageGb ? ` + ${settings.planRequest.extraStorageGb} GB` : ''} (${settings.planRequest.cycle})`, due: todayLocal(), status: 'open', priority: 'high', notes: `Contact ${user.name} <${user.email}>. Amount ${currency === 'inr' ? '₹' : 'US$'}${settings.planRequest.amount}.${currency === 'usd' ? ` Customer in ${region().country}: send an international payment link.` : ''}${settings.planRequest.utr ? ` Says paid, UTR ${settings.planRequest.utr}. Check your bank before activating.` : ''}` }, null);
   } else {
+    if (body.region) {
+      const { country, timezone } = body.region;
+      if (!COUNTRIES[country]) fail(400, 'Choose a country from the list');
+      if (country !== region().country && await hasMoney(db, org.id)) fail(409, 'The country is fixed once bills, invoices or payments exist, because their currency would change. Contact us if it is wrong.');
+      settings.region = { country, ...(timezone && { timezone: text(timezone, 60) }) };
+      if (regionOf(settings).timezone !== timezone) delete settings.region.timezone;
+      if (country !== region().country) {
+        // Tax IDs and rates belong to a country.
+        for (const k of ['gstin', 'pan', 'state', 'upiId', 'taxRate']) if (settings.company) delete settings.company[k];
+        if (!org.paid_until) await db.run('UPDATE orgs SET currency = ? WHERE id = ?', country === 'IN' ? 'inr' : 'usd', org.id);
+      }
+      useRegion({ settings });
+    }
     if (body.company) {
-      settings.company = Object.fromEntries(['legalName', 'gstin', 'pan', 'state', 'address', 'phone', 'email', 'upiId', 'bankDetails'].map((k) => [k, text(body.company[k], 500)]));
-      if (settings.company.state && !GST_STATES[settings.company.state]) fail(400, 'Choose a state from the list');
-      if (gstState(settings.company.gstin)) settings.company.state = gstState(settings.company.gstin);
-      for (const k of ['gstin', 'pan']) {
+      const { india } = region();
+      settings.company = Object.fromEntries(['legalName', 'gstin', 'pan', 'state', 'address', 'phone', 'email', 'upiId', 'bankDetails', 'taxRate', 'payLink'].map((k) => [k, text(body.company[k], 500)]));
+      if (settings.company.payLink && !/^https:\/\/[^\s]+\.[^\s]+$/.test(settings.company.payLink)) fail(400, 'The payment link must start with https://');
+      if (settings.company.taxRate !== '' && !(Number(settings.company.taxRate) >= 0 && Number(settings.company.taxRate) <= 60)) fail(400, 'The tax rate must be between 0 and 60');
+      if (india && settings.company.state && !GST_STATES[settings.company.state]) fail(400, 'Choose a state from the list');
+      if (india && gstState(settings.company.gstin)) settings.company.state = gstState(settings.company.gstin);
+      if (india) for (const k of ['gstin', 'pan']) {
         settings.company[k] = cleanId(settings.company[k]);
         const problem = idProblem(k, settings.company[k]);
         if (problem) fail(400, problem);
@@ -421,6 +464,8 @@ async function route(request, env) {
 
   if (a === 'public') {
     if (b === 'pricing') return json({ ...(await loadPricing(env.db)), coupons: undefined });
+    // Vercel adds the visitor's country; nothing is stored.
+    if (b === 'where') { const seen = request.headers.get('x-vercel-ip-country'); return json({ country: COUNTRIES[seen] ? seen : null }); }
     if (b === 'lead') return publicLead(request, env, c || '');
     if (b === 'share') return publicShare(request, env, c || '', d);
     if (b === 'ical' && method === 'GET') return icalFeed(env, c || '', d || '');
@@ -428,11 +473,12 @@ async function route(request, env) {
   if (a === 'auth' && b === 'forgot' && method === 'POST') return forgotPassword(request, env);
   if (a === 'auth' && b === 'reset' && method === 'POST') return resetPassword(request, env);
   if (a === 'hooks' && b === 'razorpay' && method === 'POST') return razorpayWebhook(request, env, { raiseInvoice: subscriptionInvoice, platformOrg });
-  if (a === 'cron' && b === 'daily') return dailyJob(request, env, buildMoves);
+  if (a === 'cron' && ['daily', 'hourly'].includes(b)) return dailyJob(request, env, buildMoves, { hourly: b === 'hourly' });
   if (a === 'auth') return authRoutes(request, env, b);
 
   const current = await session(request, env.db);
   if (!current) fail(401, 'Please sign in');
+  useRegion(current.org);
   if (current.org.suspended) fail(403, 'This account is suspended. Contact support.');
 
   if (a === 'me') return json(await orgInfo(env.db, current, env));
@@ -459,7 +505,7 @@ async function route(request, env) {
 
 export async function handleApi(request, env) {
   try {
-    return await route(request, env);
+    return await withRegion(() => route(request, env));
   } catch (error) {
     if (error instanceof HttpError) return json({ error: error.message }, error.status);
     console.error(error);

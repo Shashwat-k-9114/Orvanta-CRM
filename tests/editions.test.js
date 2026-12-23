@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { database, files, statements } from '../server/db.js';
 import { handleApi } from '../server/app.js';
-import { todayIST } from '../shared/money.js';
+import { todayLocal } from '../shared/money.js';
 import { gstinCheckChar } from '../shared/taxids.js';
 
-const day = (n) => todayIST(new Date(Date.now() + n * 86400000));
-const month = todayIST().slice(0, 7);
+const day = (n) => todayLocal(new Date(Date.now() + n * 86400000));
+const month = todayLocal().slice(0, 7);
 const _hmac = async (secret, text) => [...new Uint8Array(await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 async function app(extra = {}) {
@@ -107,14 +107,14 @@ test('general: recurring contracts raise invoices each morning; credit notes rea
   assert.equal((await a.client()('GET', 'cron/daily', undefined, { authorization: 'Bearer cron' })).body.invoices, 0, 'not raised twice');
 
   await t.ok('PUT', `r/invoices/${inv.id}`, { docType: 'tax-invoice' });
-  const cn = await t.ok('POST', 'r/creditnotes', { customerId: c.id, invoiceId: inv.id, date: todayIST(), reason: 'discount', amount: 1180 });
+  const cn = await t.ok('POST', 'r/creditnotes', { customerId: c.id, invoiceId: inv.id, date: todayLocal(), reason: 'discount', amount: 1180 });
   assert.match(cn.number, /^CN\//);
   const g = await t.ok('GET', `gst/gstr1?month=${month}`);
   assert.equal(g.summary.cdnr.count, 1);
   assert.equal(g.summary.cdnr.taxable, 1000);
   assert.match(g.files['cdnr.csv'], /27ABCPE1234F1ZB,Acme Pvt Ltd,CN\//);
 
-  const dc = await t.ok('POST', 'r/challans', { customerId: c.id, date: todayIST(), vehicle: 'MH12AB1234', items: [{ desc: 'Split AC', qty: 2, unit: 'NOS' }] });
+  const dc = await t.ok('POST', 'r/challans', { customerId: c.id, date: todayLocal(), vehicle: 'MH12AB1234', items: [{ desc: 'Split AC', qty: 2, unit: 'NOS' }] });
   assert.match(dc.number, /^DC\//);
   const me = await t.ok('GET', 'me');
   assert.ok(me);
@@ -125,18 +125,18 @@ test('clinic: vitals and medicines on visits; walk-ins get tokens without clashi
   const t = await a.tenant('clinic');
   const p = await t.ok('POST', 'r/customers', { name: 'Asha Rao', phone: '9000000002', abha: '12-3456-7890-1234' });
   assert.equal(p.abha, '12345678901234');
-  await t.ok('POST', 'r/appointments', { customerId: p.id, doctor: 'Dr Mehta', date: todayIST(), start: '10:00', end: '10:15', status: 'booked' });
+  await t.ok('POST', 'r/appointments', { customerId: p.id, doctor: 'Dr Mehta', date: todayLocal(), start: '10:00', end: '10:15', status: 'booked' });
   const w = await t.ok('POST', 'r/customers', { name: 'Walk In', phone: '9000000003' });
-  const walk = await t.ok('POST', 'r/appointments', { customerId: w.id, doctor: 'Dr Mehta', date: todayIST(), start: '10:05', end: '10:15', status: 'arrived', token: 1, walkIn: true, arrivedAt: new Date().toISOString() });
+  const walk = await t.ok('POST', 'r/appointments', { customerId: w.id, doctor: 'Dr Mehta', date: todayLocal(), start: '10:05', end: '10:15', status: 'arrived', token: 1, walkIn: true, arrivedAt: new Date().toISOString() });
   assert.equal(walk.token, 1);
-  assert.equal((await t('POST', 'r/appointments', { customerId: w.id, doctor: 'Dr Mehta', date: todayIST(), start: '10:05', end: '10:15', status: 'booked' })).status, 409, 'booked slots still clash');
+  assert.equal((await t('POST', 'r/appointments', { customerId: w.id, doctor: 'Dr Mehta', date: todayLocal(), start: '10:05', end: '10:15', status: 'booked' })).status, 409, 'booked slots still clash');
   await t.ok('PUT', `r/appointments/${walk.id}`, { status: 'in-consult' });
 
-  const v = await t.ok('POST', 'r/visits', { customerId: p.id, date: todayIST(), doctor: 'Dr Mehta', bp: '120/80', pulse: 72, spo2: 98, medicines: [{ medicine: 'Paracetamol 650', dose: '1 tab', frequency: '1-0-1', days: 3 }], tests: ['CBC'] });
+  const v = await t.ok('POST', 'r/visits', { customerId: p.id, date: todayLocal(), doctor: 'Dr Mehta', bp: '120/80', pulse: 72, spo2: 98, medicines: [{ medicine: 'Paracetamol 650', dose: '1 tab', frequency: '1-0-1', days: 3 }], tests: ['CBC'] });
   assert.equal(v.medicines[0].frequency, '1-0-1');
   assert.equal(v.spo2, 98);
 
-  const lab = await t.ok('POST', 'r/labs', { customerId: p.id, date: todayIST(), status: 'reported', tests: [{ test: 'Haemoglobin', result: '13.2', unit: 'g/dL', range: '12-15' }] });
+  const lab = await t.ok('POST', 'r/labs', { customerId: p.id, date: todayLocal(), status: 'reported', tests: [{ test: 'Haemoglobin', result: '13.2', unit: 'g/dL', range: '12-15' }] });
   assert.match(lab.number, /^LB\//);
   const moves = await t.ok('GET', 'moves');
   const m = moves.items.find((x) => x.key === `lab:${lab.id}`);
@@ -144,7 +144,7 @@ test('clinic: vitals and medicines on visits; walk-ins get tokens without clashi
   assert.match(m.message.en, /lab report/);
   await t.ok('POST', 'r/vaccinations', { customerId: p.id, vaccine: 'Tdap', due: day(2) });
   assert.ok((await t.ok('GET', 'moves')).items.some((x) => x.title.startsWith('Vaccination')), 'due vaccination shows up');
-  await t.ok('POST', 'r/consents', { customerId: p.id, procedure: 'Minor excision', date: todayIST() });
+  await t.ok('POST', 'r/consents', { customerId: p.id, procedure: 'Minor excision', date: todayLocal() });
 });
 
 test('hospital: OT clashes by theatre; discharge summary fields; referring doctor hears back; pending discharges surface', async () => {
@@ -157,12 +157,12 @@ test('hospital: OT clashes by theatre; discharge summary fields; referring docto
   const adm = await t.ok('POST', 'r/admissions', { customerId: p.id, bed: 'W2-04', admitted: day(-4), status: 'discharge-pending', deposit: 20000 });
   assert.match(adm.number, /^IP\//);
   assert.ok((await t.ok('GET', 'moves')).items.some((m) => m.key === `discharge:${adm.id}`));
-  await t.ok('PUT', `r/admissions/${adm.id}`, { status: 'discharged', discharged: todayIST(), condition: 'improved', treatment: 'Laparoscopic surgery', advice: 'Soft diet', followUp: day(7) });
+  await t.ok('PUT', `r/admissions/${adm.id}`, { status: 'discharged', discharged: todayLocal(), condition: 'improved', treatment: 'Laparoscopic surgery', advice: 'Soft diet', followUp: day(7) });
   const m = (await t.ok('GET', 'moves')).items.find((x) => x.key === `referrer:${adm.id}`);
   assert.ok(m, 'referrer update move');
   assert.equal(m.contact.phone, '9000000011');
   assert.match(m.message.en, /thank you for referring Kamal Joshi/);
-  await t.ok('POST', 'r/nursing', { customerId: p.id, admissionId: adm.id, date: todayIST(), bp: '130/85', intake: 1500 });
+  await t.ok('POST', 'r/nursing', { customerId: p.id, admissionId: adm.id, date: todayLocal(), bp: '130/85', intake: 1500 });
 });
 
 test('retail: loyalty points earned on bills and taken back on cancel; credit notes against bills restock', async () => {
@@ -172,7 +172,7 @@ test('retail: loyalty points earned on bills and taken back on cancel; credit no
   const p = await t.ok('POST', 'r/products', { name: 'Basmati 5kg', price: 650, stock: 10, wholesalePrice: 600 });
   const sale = await t.ok('POST', 'x/sale', { items: [{ productId: p.id, qty: 2 }], mode: 'cash', customerId: c.id });
   assert.equal((await t.ok('GET', `r/customers/${c.id}`)).loyaltyPoints, 13);
-  const cn = await t.ok('POST', 'r/creditnotes', { customerId: c.id, saleId: sale.id, date: todayIST(), amount: 650, restock: true, items: [{ productId: p.id, qty: 1, price: 650 }] });
+  const cn = await t.ok('POST', 'r/creditnotes', { customerId: c.id, saleId: sale.id, date: todayLocal(), amount: 650, restock: true, items: [{ productId: p.id, qty: 1, price: 650 }] });
   assert.match(cn.number, /^CN\//);
   assert.equal((await t.ok('GET', `r/products/${p.id}`)).stock, 9, '10 − 2 sold + 1 returned');
   await t.ok('POST', 'x/sale-void', { id: sale.id, reason: 'Wrong customer' });
@@ -191,7 +191,7 @@ test('restaurant: recipe food cost is worked out; platform payouts computed and 
   const moves = (await t.ok('GET', 'moves')).items;
   assert.ok(moves.some((m) => m.title.startsWith('Check 1 platform payout') && m.amount === 780));
   assert.ok(moves.some((m) => m.key.startsWith('foodcost:')));
-  await t.ok('POST', 'r/reservations', { name: 'Mehra', table: 'T4', date: todayIST(), start: '20:00', end: '21:30', guests: 4, status: 'waitlist', occasion: 'anniversary' });
+  await t.ok('POST', 'r/reservations', { name: 'Mehra', table: 'T4', date: todayLocal(), start: '20:00', end: '21:30', guests: 4, status: 'waitlist', occasion: 'anniversary' });
 });
 
 test('hotel: room calendars go out as iCal and booking-site calendars come in; clashes become overbooking alerts; seasonal rates bill', async () => {
@@ -225,11 +225,11 @@ test('manufacturing and distributors: QC holds, breakdowns and missing e-way bil
   const a = await app();
   const t = await a.tenant('manufacturing');
   const m = await t.ok('POST', 'r/machines', { name: 'CNC-2', status: 'breakdown' });
-  await t.ok('POST', 'r/downtime', { machineId: m.id, date: todayIST(), from: '10:00', reason: 'breakdown', hours: 3 });
-  const qc = await t.ok('POST', 'r/inspections', { title: 'Lot 44 brackets', date: todayIST(), result: 'hold', checks: [{ parameter: 'Hole dia', spec: '8.0±0.1', actual: '8.2', ok: false }] });
+  await t.ok('POST', 'r/downtime', { machineId: m.id, date: todayLocal(), from: '10:00', reason: 'breakdown', hours: 3 });
+  const qc = await t.ok('POST', 'r/inspections', { title: 'Lot 44 brackets', date: todayLocal(), result: 'hold', checks: [{ parameter: 'Hole dia', spec: '8.0±0.1', actual: '8.2', ok: false }] });
   assert.match(qc.number, /^QC\//);
   const c = await t.ok('POST', 'r/customers', { name: 'Buyer' });
-  const inv = await t.ok('POST', 'r/invoices', { docType: 'tax-invoice', customerId: c.id, date: todayIST(), items: [{ desc: 'Brackets', qty: 1000, price: 80 }], gstRate: 18 });
+  const inv = await t.ok('POST', 'r/invoices', { docType: 'tax-invoice', customerId: c.id, date: todayLocal(), items: [{ desc: 'Brackets', qty: 1000, price: 80 }], gstRate: 18 });
   const moves = (await t.ok('GET', 'moves')).items;
   for (const k of [`breakdown:${m.id}`, 'qchold:', `eway:${inv.id}`]) assert.ok(moves.some((x) => x.key.startsWith(k)), k);
   await t.ok('PUT', `r/invoices/${inv.id}`, { ewayBill: '231234567890', vehicle: 'MH12AB1234' });
@@ -238,7 +238,7 @@ test('manufacturing and distributors: QC holds, breakdowns and missing e-way bil
   const d = await a.tenant('msme');
   const p = await d.ok('POST', 'r/products', { name: 'Detergent 1kg', price: 120 });
   await d.ok('POST', 'r/pricelists', { name: 'Dealer Q4', forType: 'dealer', items: [{ productId: p.id, price: 98, minQty: 24, scheme: '12+1' }] });
-  const dc = await d.ok('POST', 'r/challans', { customerId: (await d.ok('POST', 'r/customers', { name: 'Dealer A' })).id, date: todayIST(), items: [{ desc: 'Detergent', qty: 240 }] });
+  const dc = await d.ok('POST', 'r/challans', { customerId: (await d.ok('POST', 'r/customers', { name: 'Dealer A' })).id, date: todayLocal(), items: [{ desc: 'Detergent', qty: 240 }] });
   assert.match(dc.number, /^DC\//);
 });
 
@@ -265,22 +265,22 @@ test('startups, travel, schools, colleges and field teams: their own records, do
 
   const e = await a.tenant('education');
   const st = await e.ok('POST', 'r/customers', { name: 'Aarav', batch: '7-B', admissionNo: 'A-1021', concession: 10 });
-  const cert = await e.ok('POST', 'r/certificates', { customerId: st.id, kind: 'bonafide', date: todayIST(), purpose: 'Passport application' });
+  const cert = await e.ok('POST', 'r/certificates', { customerId: st.id, kind: 'bonafide', date: todayLocal(), purpose: 'Passport application' });
   assert.match(cert.number, /^CT\//);
-  await e.ok('POST', 'r/homework', { title: 'Fractions worksheet', batch: '7-B', subject: 'Maths', date: todayIST(), due: day(2) });
+  await e.ok('POST', 'r/homework', { title: 'Fractions worksheet', batch: '7-B', subject: 'Maths', date: todayLocal(), due: day(2) });
 
   const c = await a.tenant('college');
   const cs = await c.ok('POST', 'r/customers', { name: 'Priya', semester: 7, enrolmentNo: 'BIT/2023/114' });
   await c.ok('POST', 'r/placements', { company: 'Infosys', customerId: cs.id, role: 'Systems engineer', ctc: 650000, status: 'offered' });
-  assert.equal((await c('POST', 'r/homework', { title: 'x', batch: 'y', date: todayIST() })).status, 404, 'colleges have placements, not school homework');
+  assert.equal((await c('POST', 'r/homework', { title: 'x', batch: 'y', date: todayLocal() })).status, 404, 'colleges have placements, not school homework');
 
   const f = await a.tenant('fieldsales');
   await f.ok('POST', 'r/beats', { name: 'Sector 18 Noida', weekday: 'Tuesday', outlets: ['Sharma Stores', 'Gupta Mart'] });
-  const claim = await f.ok('POST', 'r/expenseclaims', { title: 'Noida beat', date: todayIST(), km: 42, ratePerKm: 4, allowance: 250, other: 60 });
+  const claim = await f.ok('POST', 'r/expenseclaims', { title: 'Noida beat', date: todayLocal(), km: 42, ratePerKm: 4, allowance: 250, other: 60 });
   assert.equal(claim.amount, 478);
   assert.ok((await f.ok('GET', 'moves')).items.some((m) => m.title.startsWith('Approve 1 travel claim')));
   const outlet = await f.ok('POST', 'r/customers', { name: 'Sharma Stores' });
-  await f.ok('POST', 'r/audits', { customerId: outlet.id, date: todayIST(), shelfShare: 35, stockOk: true });
+  await f.ok('POST', 'r/audits', { customerId: outlet.id, date: todayLocal(), shelfShare: 35, stockOk: true });
 });
 
 test('real estate, salons and gyms: matches, instalments, win-backs and renewals', async () => {
@@ -310,12 +310,13 @@ test('real estate, salons and gyms: matches, instalments, win-backs and renewals
   assert.ok(gm.some((x) => x.key.startsWith(`winback:${mem.id}`)));
   await g.ok('POST', 'r/ptsessions', { customerId: mem.id, trainer: 'Kabir', date: day(1), start: '07:00', end: '08:00' });
   assert.equal((await g('POST', 'r/ptsessions', { customerId: mem.id, trainer: 'Kabir', date: day(1), start: '07:30', end: '08:30' })).status, 409);
-  await g.ok('POST', 'r/measurements', { customerId: mem.id, date: todayIST(), weight: 82, bodyFat: 21 });
+  await g.ok('POST', 'r/measurements', { customerId: mem.id, date: todayLocal(), weight: 82, bodyFat: 21 });
 });
 
 test('CA, legal and agencies: compliance calendar, hours billed to invoices, change requests chased', async () => {
   const a = await app();
   const p = await a.tenant('professional');
+  await p.ok('PUT', 'org', { company: { gstin: '27ABCPE1234F1ZB' } });
   const cl = await p.ok('POST', 'r/customers', { name: 'Kapoor Exports', services: ['GST', 'TDS', 'ROC'] });
   const g = await p.ok('POST', 'x/compliance-generate', { month: '2027-07' });
   assert.ok(g.made >= 4, `GSTR-1, GSTR-3B, TDS payment, TDS return Q1 (got ${g.made})`);
@@ -323,8 +324,8 @@ test('CA, legal and agencies: compliance calendar, hours billed to invoices, cha
   const dl = (await p.ok('GET', 'r/deadlines')).items;
   assert.ok(dl.some((d) => d.title.startsWith('GSTR-3B') && d.due === '2027-07-20' && d.customerId === cl.id));
   const eng = await p.ok('POST', 'r/orders', { title: 'Statutory audit FY26', customerId: cl.id, hourlyRate: 2500 });
-  await p.ok('POST', 'r/timelog', { work: 'Vouching', orderId: eng.id, date: todayIST(), hours: 6, billable: true });
-  await p.ok('POST', 'r/timelog', { work: 'Internal review', orderId: eng.id, date: todayIST(), hours: 2, billable: false });
+  await p.ok('POST', 'r/timelog', { work: 'Vouching', orderId: eng.id, date: todayLocal(), hours: 6, billable: true });
+  await p.ok('POST', 'r/timelog', { work: 'Internal review', orderId: eng.id, date: todayLocal(), hours: 2, billable: false });
   const inv = await p.ok('POST', 'x/bill-time', { orderId: eng.id });
   assert.equal(inv.total, 17700, '6 h × ₹2,500 + 18% GST');
   assert.equal((await p('POST', 'x/bill-time', { orderId: eng.id })).status, 400, 'hours are billed once');
@@ -338,7 +339,7 @@ test('CA, legal and agencies: compliance calendar, hours billed to invoices, cha
   await ag.ok('POST', 'r/changerequests', { title: 'Extra 10 social creatives', orderId: proj.id, amount: 15000, status: 'approved' });
   assert.ok((await ag.ok('GET', 'moves')).items.some((m) => m.amount === 15000 && m.kind === 'money'));
   const inv2 = await ag.ok('POST', 'x/bill-time', { orderId: proj.id });
-  assert.equal(inv2.total, 17700);
+  assert.equal(inv2.total, 15000, 'no GST from a business without a GSTIN');
   assert.equal((await ag.ok('GET', 'r/changerequests')).items[0].status, 'billed');
   await ag.ok('POST', 'r/posts', { title: 'Diwali teaser', customerId: client.id, platform: 'instagram', date: day(3), status: 'review' });
 });
@@ -350,17 +351,17 @@ test('construction, logistics, auto service, events and NGOs: their records, doc
   const proj = await c.ok('POST', 'r/orders', { title: 'Bedi villa interiors', customerId: cl.id, contractValue: 2400000 });
   const boq = await c.ok('POST', 'r/boq', { title: 'Kitchen', orderId: proj.id, lines: [{ item: 'Modular carcass', unit: 'sq ft', qty: 120, rate: 1450 }, { item: 'Quartz top', unit: 'rft', qty: 14, rate: 2200 }] });
   assert.equal(boq.total, 204800);
-  const lab = await c.ok('POST', 'r/labour', { orderId: proj.id, date: todayIST(), crew: [{ trade: 'Carpenter', count: 4, wage: 1100 }, { trade: 'Helper', count: 2, wage: 650 }] });
+  const lab = await c.ok('POST', 'r/labour', { orderId: proj.id, date: todayLocal(), crew: [{ trade: 'Carpenter', count: 4, wage: 1100 }, { trade: 'Helper', count: 2, wage: 650 }] });
   assert.equal(lab.cost, 5700);
   await c.ok('POST', 'r/milestones', { title: 'Kitchen installed', orderId: proj.id, amount: 300000, status: 'done' });
-  await c.ok('POST', 'r/indents', { title: 'Plywood for wardrobes', orderId: proj.id, date: todayIST(), lines: [{ desc: 'BWP 19mm', qty: 30, unit: 'sheets' }] });
+  await c.ok('POST', 'r/indents', { title: 'Plywood for wardrobes', orderId: proj.id, date: todayLocal(), lines: [{ desc: 'BWP 19mm', qty: 30, unit: 'sheets' }] });
   const cm = (await c.ok('GET', 'moves')).items;
   assert.ok(cm.some((m) => m.kind === 'money' && m.amount === 300000));
   assert.ok(cm.some((m) => m.title.startsWith('Approve 1 material request')));
 
   const l = await a.tenant('logistics');
   const v = await l.ok('POST', 'r/vehicles', { plate: 'HR55AB1234', driver: 'Sukhdev', pucExpiry: day(5), fitnessExpiry: day(40) });
-  const trip = await l.ok('POST', 'r/trips', { title: 'Gurgaon → Pune', vehicleId: v.id, start: todayIST(), freight: 68000, diesel: 31000, toll: 6400, driverAdvance: 5000 });
+  const trip = await l.ok('POST', 'r/trips', { title: 'Gurgaon → Pune', vehicleId: v.id, start: todayLocal(), freight: 68000, diesel: 31000, toll: 6400, driverAdvance: 5000 });
   assert.equal(trip.profit, 25600);
   const shipper = await l.ok('POST', 'r/customers', { name: 'Aggarwal Pipes' });
   const lr = await l.ok('POST', 'r/orders', { title: 'Pipes to Pune', customerId: shipper.id, lrNumber: 'LR-7781', status: 'delivered', deliveredOn: day(-5), consignee: 'Pune Hardware', freight: 68000 });
@@ -391,7 +392,7 @@ test('construction, logistics, auto service, events and NGOs: their records, doc
 
   const n = await a.tenant('nonprofit');
   const donor = await n.ok('POST', 'r/customers', { name: 'Anita Desai', phone: '9000000062', pan: 'ABCPD1234E' });
-  const d = await n.ok('POST', 'r/donations', { customerId: donor.id, date: todayIST(), amount: 25000, mode: 'upi', section: '80G', programme: 'Girls’ schooling', foreign: true });
+  const d = await n.ok('POST', 'r/donations', { customerId: donor.id, date: todayLocal(), amount: 25000, mode: 'upi', section: '80G', programme: 'Girls’ schooling', foreign: true });
   assert.match(d.number, /^RCPT\//);
   const nm = (await n.ok('GET', 'moves')).items;
   assert.ok(nm.some((m) => m.key === `thank:${d.id}` && /80G receipt/.test(m.message.en)));

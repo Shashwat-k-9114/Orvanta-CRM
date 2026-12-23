@@ -5,7 +5,9 @@ import { INDUSTRIES } from '../../shared/industries.js';
 import { CAMPAIGNS, GROUPS } from '../../shared/campaigns.js';
 import { NAMES, ITEMS, COUNTER, TRADE, MESSAGES } from '../../shared/sandbox.js';
 
-const rs = (n) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+import { region, sampleText } from '../../shared/region.js';
+import { tradeName } from '../../shared/localise.js';
+const rs = (n) => (region().india ? `₹${Math.round(n).toLocaleString('en-IN')}` : sampleText(`₹${Math.round(n)}`));
 const first = (name) => String(name).split(' ')[0];
 
 function nameIn(title, fallback) {
@@ -56,7 +58,7 @@ function Today({ state, act, biz }) {
         {left.map((m) => (
           <li key={m.id} className={`sb-move k-${m.kind}`}>
             <span className="sb-bar" aria-hidden="true" />
-            <div><b>{m.title}</b><small>{m.why}</small></div>
+            <div><b>{sampleText(m.title)}</b><small>{m.why}</small></div>
             {m.amount > 0 && <strong className="sb-amt">{rs(m.amount)}</strong>}
             <div className="sb-acts">
               {m.message && <button type="button" className="sb-btn wa" onClick={() => setOpen(m)}>WhatsApp</button>}
@@ -132,7 +134,7 @@ function Sell({ slug, c, act, p }) {
         <p>For {counter && mode !== 'credit' ? 'walk-in customer' : c.to}</p>
         <table><tbody>{items.filter(([n]) => lines[n]).map(([n, price]) => <tr key={n}><td>{n}</td><td>{lines[n]} x {rs(price)}</td><td>{rs(lines[n] * price)}</td></tr>)}</tbody></table>
         <p className="sb-total">Total {rs(total)}</p>
-        {counter && <p>{mode === 'credit' ? 'Payment due. Added to your morning list.' : `Paid by ${mode === 'upi' ? 'UPI' : 'cash'}.`}</p>}
+        {counter && <p>{mode === 'credit' ? 'Payment due. Added to your morning list.' : `Paid by ${mode === 'upi' ? (region().india ? 'UPI' : 'card') : 'cash'}.`}</p>}
         {!counter && (accepted
           ? <p className="sb-ok">Accepted by {c.to}. It is now an order, and the advance is on your morning list.</p>
           : <div className="sb-client"><p>This is what {c.to} sees on their phone.</p><button type="button" className="sb-btn" onClick={() => { setAccepted(true); act.accepted(total); }}>Accept {noun}</button></div>)}
@@ -153,7 +155,7 @@ function Sell({ slug, c, act, p }) {
         <p className="sb-total">{rs(total)}</p>
         {counter && (
           <>
-            <div className="sb-seg" role="group" aria-label="Payment">{[['upi', 'UPI'], ['cash', 'Cash'], ['credit', 'Credit']].map(([k, t]) => <button type="button" key={k} aria-pressed={mode === k} onClick={() => setMode(k)}>{t}</button>)}</div>
+            <div className="sb-seg" role="group" aria-label="Payment">{[['upi', region().india ? 'UPI' : 'Card'], ['cash', 'Cash'], ['credit', 'Credit']].map(([k, t]) => <button type="button" key={k} aria-pressed={mode === k} onClick={() => setMode(k)}>{t}</button>)}</div>
             {mode === 'upi' && total > 0 && <FakeCode />}
           </>
         )}
@@ -281,7 +283,7 @@ function Stock({ cfg, act }) {
 
 /* ---------- Inbox ---------- */
 const OPENERS = { money: 'Can you send the bill again?', sales: 'What would the price be for this?', booking: 'Is my time still fine?', date: 'Just checking about the date.', care: 'Thank you for remembering!', stock: 'Is it back in stock?', task: 'Any update?' };
-const REPLIES = { money: (m) => `Paid ${rs(m.amount)} by UPI just now.`, sales: () => 'Sounds good. Please send the quotation.', booking: () => 'Confirmed, see you then.', date: () => 'Confirmed, thank you.', care: () => 'Thank you so much!', stock: () => 'Great, I will come by.', task: () => 'Thanks for the update.' };
+const REPLIES = { money: (m) => `Paid ${rs(m.amount)} just now.`, sales: () => 'Sounds good. Please send the quotation.', booking: () => 'Confirmed, see you then.', date: () => 'Confirmed, thank you.', care: () => 'Thank you so much!', stock: () => 'Great, I will come by.', task: () => 'Thanks for the update.' };
 
 function Inbox({ state, act, biz }) {
   const people = state.moves.filter((m) => m.message);
@@ -436,7 +438,7 @@ function Machine({ slug }) {
       if (!reply) return;
       setTimeout(() => setState((s) => {
         const paid = m.kind === 'money' && !s.moves.find((x) => x.id === m.id)?.done;
-        const log = [...s.log, { text: paid ? `${rs(m.amount)} received from ${m.to} by UPI` : `${m.to} replied`, who: m.to, at: stamp(s.clock) }];
+        const log = [...s.log, { text: paid ? `${rs(m.amount)} received from ${m.to}` : `${m.to} replied`, who: m.to, at: stamp(s.clock) }];
         return {
           ...s, typing: null, log, clock: s.clock + 1,
           threads: { ...s.threads, [m.id]: [...(s.threads[m.id] || []), { from: 'them', text: reply }] },
@@ -509,7 +511,7 @@ export default function Sandbox({ slug, picker }) {
         <label className="sb-switch">
           <span>Business type</span>
           <select value={current} onChange={(e) => setPicked(e.target.value)}>
-            {GROUPS.map((g) => <optgroup key={g.key} label={g.name}>{g.slugs.map((s) => <option key={s} value={s}>{INDUSTRIES[s].name}</option>)}</optgroup>)}
+            {GROUPS.map((g) => <optgroup key={g.key} label={g.name}>{g.slugs.map((s) => <option key={s} value={s}>{tradeName(INDUSTRIES[s], region())}</option>)}</optgroup>)}
           </select>
         </label>
       )}

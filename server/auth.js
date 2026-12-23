@@ -3,7 +3,8 @@ import { INDUSTRIES } from '../shared/industries.js';
 import { entitlement, READ_ONLY_MESSAGE } from '../shared/pricing.js';
 import { json, fail, now, uid, randomToken, sha256, hashPassword, verifyPassword, safeEqual, rateLimit, readJson } from './util.js';
 import { audit, loadPricing, store } from './store.js';
-import { todayIST } from '../shared/money.js';
+import { todayLocal } from '../shared/money.js';
+import { addDays, COUNTRIES, localDate, regionOf } from '../shared/region.js';
 import { newSecret, checkTotp, otpauthUrl } from './totp.js';
 import { emailOn, sendEmail } from './integrations.js';
 
@@ -86,14 +87,17 @@ async function prepareUser(db, { email, name, role, password }) {
 }
 const saveUser = (db, orgId, u) => db.run('INSERT INTO users (id, org_id, email, name, role, pass, active, created_at) VALUES (?,?,?,?,?,?,1,?)', u.id, orgId, u.email, u.name, u.role, u.pass, now());
 
-async function createOrg(db, { company, industry, platform = false, trialDays = 0 }, userInput) {
+async function createOrg(db, { company, industry, country = 'IN', timezone, platform = false, trialDays = 0 }, userInput) {
   const name = String(company || '').trim().slice(0, 120);
   if (!name) fail(400, 'Business name is required');
   if (!INDUSTRIES[industry]) fail(400, 'Choose an industry');
   const user = await prepareUser(db, { ...userInput, role: 'owner' });
+  if (!COUNTRIES[country]) fail(400, 'Choose your country');
+  // An unknown time zone falls back to the country's main one.
+  const settings = JSON.stringify({ region: { country, ...(typeof timezone === 'string' && timezone.length < 60 && { timezone }) } });
   const org = { id: uid(), name, industry };
-  const trial = trialDays ? todayIST(new Date(Date.now() + trialDays * 86400000)) : null;
-  await db.run('INSERT INTO orgs (id, name, industry, public_key, is_platform, trial_ends, created_at) VALUES (?,?,?,?,?,?,?)', org.id, name, industry, randomToken(12), platform ? 1 : 0, trial, now());
+  const trial = trialDays ? addDays(localDate(new Date(), regionOf(settings).timezone), trialDays) : null;
+  await db.run('INSERT INTO orgs (id, name, industry, public_key, is_platform, trial_ends, currency, settings, created_at) VALUES (?,?,?,?,?,?,?,?,?)', org.id, name, industry, randomToken(12), platform ? 1 : 0, trial, country === 'IN' ? 'inr' : 'usd', settings, now());
   await saveUser(db, org.id, user);
   await audit(db, org.id, user, 'setup', 'users', user.id, user.email);
   return { org, user };
@@ -141,13 +145,13 @@ export async function authRoutes(request, env, action) {
     await rateLimit(db, `signup:${ip(request)}`, Number(env.SIGNUP_LIMIT) || 5, 3600);
     if (!body.acceptTerms) fail(400, 'Please accept the terms and privacy policy');
     const pricing = await loadPricing(db);
-    const { org, user } = await createOrg(db, { company: body.company, industry: body.industry, trialDays: pricing.trialDays }, body);
+    const { org, user } = await createOrg(db, { company: body.company, industry: body.industry, country: body.country, timezone: body.timezone, trialDays: pricing.trialDays }, body);
     // Every signup becomes a deal in our own pipeline.
     const us = await platformOrg(db);
     if (us) {
       await store(db, us).create('leads', {
         name: user.name, email: user.email, phone: String(body.phone || '').slice(0, 30), company: org.name,
-        interest: INDUSTRIES[org.industry].name, stage: 'discovery', source: 'website', priority: 'hot', nextFollowUp: todayIST(),
+        interest: `${INDUSTRIES[org.industry].name}, ${body.country && COUNTRIES[body.country] ? body.country : 'IN'}`, stage: 'discovery', source: 'website', priority: 'hot', nextFollowUp: todayLocal(),
       }, null);
     }
     await sendVerification(env, user, request).catch((e) => console.error('[verify] send failed', e));

@@ -1,7 +1,8 @@
 // Connections to outside services, per business: WhatsApp Business (Cloud API) and IndiaMART leads.
 // Each one stays off until the business enters its own keys in Settings → Connections.
 // Also here: the daily jobs that use them, and recurring invoices.
-import { todayIST } from '../shared/money.js';
+import { todayLocal } from '../shared/money.js';
+import { addDays, chargesTax, dialDigits, region } from '../shared/region.js';
 import { MANAGERS } from '../shared/schema.js';
 import { json, fail, readJson, now } from './util.js';
 import { store, audit } from './store.js';
@@ -14,12 +15,10 @@ const settingsOf = (org) => (typeof org.settings === 'string' ? JSON.parse(org.s
 export const connectorsOf = (org) => settingsOf(org).connectors || {};
 const mask = (s) => (s ? `••••${String(s).slice(-4)}` : '');
 
-/** An Indian mobile number in the form WhatsApp expects: 91XXXXXXXXXX. */
+/** A phone number in the form WhatsApp expects: country code and number, digits only. */
 export function waNumber(phone) {
-  const d = String(phone || '').replace(/\D/g, '').replace(/^0+/, '');
-  if (d.length === 10) return `91${d}`;
-  if (d.length === 12 && d.startsWith('91')) return d;
-  return d.length >= 11 && d.length <= 15 ? d : '';
+  const d = dialDigits(phone);
+  return d.length >= 11 - (region().india ? 0 : 3) && d.length <= 15 ? d : '';
 }
 
 export const whatsappOn = (org) => { const w = connectorsOf(org).whatsapp; return !!(w?.phoneNumberId && w?.token && w?.template); };
@@ -80,7 +79,7 @@ export async function indiamartPull(env, db, org, hours = 24) {
       name: text(q.SENDER_NAME || q.SENDER_COMPANY || 'IndiaMART buyer', 120), phone: text(q.SENDER_MOBILE, 20).replace(/^\+91-?/, ''), email: text(q.SENDER_EMAIL, 120),
       company: text(q.SENDER_COMPANY, 120), interest: text(q.QUERY_PRODUCT_NAME || q.SUBJECT, 200), source: 'marketplace',
       message: text([q.SUBJECT, q.QUERY_MESSAGE, q.SENDER_CITY && `City: ${q.SENDER_CITY}`].filter(Boolean).join('\n'), 2000),
-      stage: api.schema.leads.fields.find((f) => f.name === 'stage').options[0], priority: 'hot', nextFollowUp: todayIST(), sourceRef: ref,
+      stage: api.schema.leads.fields.find((f) => f.name === 'stage').options[0], priority: 'hot', nextFollowUp: todayLocal(), sourceRef: ref,
     };
     await api.create('leads', lead, null);
     added += 1;
@@ -99,7 +98,7 @@ const addMonths = (date, n) => {
 const STEP = { monthly: 1, quarterly: 3, 'half-yearly': 6, yearly: 12 };
 
 /** Raises the invoices that active contracts owe today or earlier, and moves each contract's next date on. */
-export async function runRecurring(db, org, today = todayIST()) {
+export async function runRecurring(db, org, today = todayLocal()) {
   const api = store(db, org);
   if (!api.schema.contracts) return 0;
   let raised = 0;
@@ -110,7 +109,7 @@ export async function runRecurring(db, org, today = todayIST()) {
       await api.create('invoices', {
         docType: 'invoice', customerId: c.customerId, date: next, dueDate: new Date(Date.parse(next) + (Number(c.payInDays) || 7) * 86400000).toISOString().slice(0, 10),
         status: 'issued', items: (c.items || []).map((i) => ({ desc: i.desc, hsn: i.hsn || '', qty: Number(i.qty) || 1, price: Number(i.price) || 0 })),
-        gstRate: c.gstRate ?? 18, supplyType: c.supplyType || 'intra', discountType: 'amount', discount: 0, notes: `${c.title} · ${c.frequency} billing`,
+        gstRate: chargesTax(settingsOf(org).company) ? c.gstRate ?? region().taxRate : 0, supplyType: c.supplyType || 'intra', discountType: 'amount', discount: 0, notes: `${c.title} · ${c.frequency} billing`,
       }, null);
       next = addMonths(next, STEP[c.frequency] || 1);
       raised += 1;
@@ -123,11 +122,11 @@ export async function runRecurring(db, org, today = todayIST()) {
 /* ---------------- automatic reminders ---------------- */
 
 /** Sends tomorrow's appointment reminders on WhatsApp for businesses that switched it on. Returns how many went. */
-export async function sendReminders(env, db, org, today = todayIST()) {
+export async function sendReminders(env, db, org, today = todayLocal()) {
   const w = connectorsOf(org).whatsapp;
   if (!whatsappOn(org) || !w.autoRemind) return 0;
   const api = store(db, org);
-  const tomorrow = todayIST(new Date(Date.parse(`${today}T12:00:00+05:30`) + 86400000));
+  const tomorrow = addDays(today, 1);
   const people = await api.list('customers');
   let sent = 0;
   for (const [type, def] of Object.entries(api.schema)) {
@@ -154,7 +153,7 @@ export async function dailyConnectors(env, db, org) {
   const out = { invoices: 0, leads: 0, reminders: 0, otaBookings: 0 };
   try { out.otaBookings = await icalImport(env, db, org); } catch (e) { console.error('[ical]', org.id, e.message); }
   try { out.invoices = await runRecurring(db, org); } catch (e) { console.error('[recurring]', org.id, e.message); }
-  if (connectorsOf(org).indiamart?.key) { try { out.leads = await indiamartPull(env, db, org, 26); } catch (e) { console.error('[indiamart]', org.id, e.message); } }
+  if (region().india && connectorsOf(org).indiamart?.key) { try { out.leads = await indiamartPull(env, db, org, 26); } catch (e) { console.error('[indiamart]', org.id, e.message); } }
   try { out.reminders = await sendReminders(env, db, org); } catch (e) { console.error('[reminders]', org.id, e.message); }
   return out;
 }

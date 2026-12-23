@@ -8,8 +8,11 @@ import { APPS, BOOKING_HIGHLIGHTS, HIGHLIGHTS } from '../../shared/specialist.js
 import { industryModules } from '../../shared/site.js';
 import { MARKET, productFacts } from '../../shared/facts.js';
 import { DEFAULT_PRICING, money } from '../../shared/pricing.js';
-import Scene3D from './Scene3D';
-import { Eyebrow, HowItWorks } from './Landing';
+import Board from './Board';
+import { HowItWorks, startingPrice } from './Landing';
+import { useVisitor } from './visitor';
+import { tradeName } from '../../shared/localise.js';
+import { linesFor } from '../../shared/worldtext.js';
 import Sandbox from './Sandbox';
 import { Icon } from './Icons';
 
@@ -25,16 +28,19 @@ export const Market = () => (
   </div>
 );
 
-export const IndustryDirectory = () => (
+export function IndustryDirectory() {
+  const visitor = useVisitor();
+  return (
   <div className="directory">
     {GROUPS.map((g) => (
       <section key={g.key}>
         <h3><Icon n={GROUP_ICON[g.key]} />{g.name}</h3>
-        <ul>{g.slugs.map((s) => <li key={s}><Link to={`/industries/${s}`}><b>{INDUSTRIES[s].name}</b><span>{INDUSTRIES[s].headline}</span></Link></li>)}</ul>
+        <ul>{g.slugs.map((s) => <li key={s}><Link to={`/industries/${s}`}><b>{tradeName(INDUSTRIES[s], visitor)}</b><span>{INDUSTRIES[s].headline}</span></Link></li>)}</ul>
       </section>
     ))}
   </div>
-);
+  );
+}
 
 function Share({ text, path }) {
   const [copied, setCopied] = useState(false);
@@ -56,61 +62,54 @@ const Faq = ({ items }) => <div className="faq">{items.map(([q, a]) => <details 
 export function IndustryCampaign({ slug, cta, form }) {
   const p = INDUSTRIES[slug];
   const campaign = CAMPAIGNS[slug];
-  const group = groupOf(slug);
+  const visitor = useVisitor();
+  const name = tradeName(p, visitor);
+  const highlights = linesFor(HIGHLIGHTS[slug] || [], visitor);
   const apps = p.apps.map((a) => `${APPS[a].label}: ${APPS[a].pitch}`);
   const tools = [...(BOOKING_HIGHLIGHTS[slug] ? [['calendar', 'Bookings', `${BOOKING_HIGHLIGHTS[slug]}.`]] : []), ...p.apps.map((a) => [APP_ICON[a] || 'today', APPS[a].label, APPS[a].pitch])];
   const sign = campaign.sign.toLowerCase().replace(/\b\w/g, (x) => x.toUpperCase());
   return (
     <div className="landing">
-      <section className="hero-dark split">
-        <div className="wrap wide split-in">
-          <div className="split-copy">
-            <nav className="crumb" aria-label="Breadcrumb"><Link to="/industries">Industries</Link><span aria-hidden="true">/</span>{group && <><span>{group.name}</span><span aria-hidden="true">/</span></>}<span aria-current="page">{p.name}</span></nav>
-            <h1>{campaign.headline}</h1>
-            <p className="lede">{BRAND.name} for {lower(p.name)}. {p.headline} A ranked list every morning, with the message already written.</p>
-            <ul className="ticks">{productFacts(slug).slice(0, 3).map(([k, v]) => <li key={k}><Icon n="check" size={18} /><span><b>{k}:</b> {v}</span></li>)}</ul>
-            <div className="actions"><Link to={`/signup?industry=${slug}`} className="btn">Start free trial</Link><a href="#try" className="btn ghost-light">Try the app here</a></div>
-            <p className="under">{DEFAULT_PRICING.trialDays}-day free trial, no card. Then from {money(DEFAULT_PRICING.plans.starter.inr)} per user per month.</p>
-          </div>
-          <Scene3D key={slug} slug={slug} />
-        </div>
-      </section>
+      <Board slug={slug}>
+        <h1>{campaign.headline}</h1>
+        <p className="lede">{BRAND.name} for {lower(name)}. {p.headline}</p>
+        <div className="actions"><Link to={`/signup?industry=${slug}`} className="btn big">Start free</Link><a href="#try" className="btn ghost big">Try it here</a></div>
+        <p className="under">{DEFAULT_PRICING.trialDays} days free, no card. Then {startingPrice(visitor)} a person each month.</p>
+      </Board>
 
       <section className="block cream dots" id="try">
         <div className="wrap wide framed">
-          <Eyebrow>Try the {lower(p.name)} edition</Eyebrow>
           <h2 className="center">Run {sign} for a minute</h2>
           <p className="lede center">The working app with invented customers. Every tab works, and they affect each other: send a reminder, take a bill, book a slot, then open Reports.</p>
-          <Sandbox slug={slug} />
+          <Sandbox slug={slug} key={visitor.country} />
         </div>
       </section>
 
       <section className="block">
         <div className="wrap framed">
-          <Eyebrow>Specialist tools</Eyebrow>
-          <h2>Made for the way {lower(p.name)} work</h2>
+          <h2>Made for the way {lower(name)} work</h2>
           <p className="lede">Everything in the core, plus the tools this edition switches on.</p>
           <div className="tools">
             {tools.map(([i, h, t]) => <article key={h}><span className="feature-icon"><Icon n={i} /></span><h3>{h}</h3><p>{t}</p></article>)}
-            <article><span className="feature-icon"><Icon n="today" /></span><h3>Today’s list</h3><p>Dues, follow-ups and dated work ranked each morning, with WhatsApp messages in English or Hindi.</p></article>
-            <article><span className="feature-icon"><Icon n="bill" /></span><h3>Quotes, invoices and UPI</h3><p>Quotations clients accept from a link, GST invoices and a UPI code that pays you directly.</p></article>
+            <article><span className="feature-icon"><Icon n="today" /></span><h3>Today’s list</h3><p>Dues, follow-ups and dated work ranked each morning, with the WhatsApp message written.</p></article>
+            <article><span className="feature-icon"><Icon n="bill" /></span><h3>Quotes and invoices</h3><p>Quotations clients accept from a link, and invoices with a scan-to-pay code that pays you directly.</p></article>
           </div>
         </div>
       </section>
 
-      {HIGHLIGHTS[slug] && (
+      {highlights.length > 0 && (
         <section className="block cream">
           <div className="wrap problems">
-            <div><h2>What the {lower(p.name)} edition does that a general CRM does not.</h2></div>
-            <ul>{HIGHLIGHTS[slug].map((x) => <li key={x}><Icon n="check" size={18} />{x}</li>)}</ul>
+            <div><h2>What the {lower(name)} edition does that a general CRM does not.</h2></div>
+            <ul>{highlights.map((x) => <li key={x}><Icon n="check" size={18} />{x}</li>)}</ul>
           </div>
         </section>
       )}
 
       <section className="block tint">
         <div className="wrap glance">
-          <div><h2>The {lower(p.name)} edition at a glance</h2><Facts rows={productFacts(slug)} /></div>
-          <div><h3>India in numbers</h3><Market /></div>
+          <div><h2>The {lower(name)} edition at a glance</h2><Facts rows={linesFor(productFacts(slug), visitor)} /></div>
+          {visitor.india && <div><h3>India in numbers</h3><Market /></div>}
         </div>
       </section>
 
@@ -134,14 +133,14 @@ export function IndustryCampaign({ slug, cta, form }) {
         <div className="wrap">
           <h2>Ready on day one</h2>
           <p className="lede">Your pipeline: {p.stages.map((s) => s.replace(/-/g, ' ')).join(', ')}.</p>
-          <ul className="chips">{industryModules(slug).map((d) => <li key={d.label}>{d.label}</li>)}</ul>
+          <ul className="chips">{linesFor(industryModules(slug).map((d) => d.label), visitor).map((label) => ({ label })).map((d) => <li key={d.label}>{d.label}</li>)}</ul>
         </div>
       </section>
 
       <section className="block">
         <div className="wrap narrow">
-          <h2>Questions from {lower(p.name)}</h2>
-          <Faq items={faqFor(p, apps)} />
+          <h2>Questions from {lower(name)}</h2>
+          <Faq items={linesFor(faqFor(p, apps), visitor)} />
         </div>
       </section>
 

@@ -1,12 +1,14 @@
 // The home screen: what to do now, as cards you can swipe.
 import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, useAdmin, useLoad, inr, phoneDigits, RESOURCES, can } from './lib';
+import { api, useAdmin, useLoad, cash, phoneDigits, RESOURCES, can } from './lib';
 import { I, State } from './ui';
-import { useLang } from './i18n';
+import { useLang, MESSAGE_LANGUAGES, sentence } from '../i18n/index.js';
 import { Knight } from '../site/Knight';
 
 const KINDS = { all: 'Everything', money: 'Money', sales: 'Sales', care: 'People', stock: 'Stock', work: 'Tasks' };
+const KIND_ICON = { money: 'wallet', sales: 'inbox', care: 'users', stock: 'case', work: 'check' };
+const MSG_KEY = 'orvanta-message-lang';
 const greeting = () => {
   const h = new Date().getHours();
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
@@ -21,15 +23,15 @@ function Ring({ done, left, t }) {
   );
 }
 
-function MoveCard({ move, lang, t, onAct }) {
+function MoveCard({ move, first, lang, msgLang, t, onAct }) {
   const [drag, setDrag] = useState(0);
   const [gone, setGone] = useState('');
   const start = useRef(null);
   const { org, toast } = useAdmin();
   const phone = phoneDigits(move.contact?.phone);
-  const message = move.message?.[lang] || '';
-  const title = (lang === 'hi' && move.hi?.title) || move.title;
-  const why = (lang === 'hi' && move.hi?.why) || move.why;
+  const message = move.message?.[msgLang] || move.message?.en || '';
+  const title = (lang === 'hi' && move.hi?.title) || sentence(move.title);
+  const why = (lang === 'hi' && move.hi?.why) || String(move.why || '').split(' · ').map(sentence).join(' · ');
 
   const act = (action) => { setGone(action); setTimeout(() => onAct(move, action), 260); };
   const down = (e) => { if (e.pointerType !== 'mouse' && !e.target.closest('a,button')) start.current = { x: e.clientX, y: e.clientY }; };
@@ -47,18 +49,18 @@ function MoveCard({ move, lang, t, onAct }) {
   const log = (kind) => move.contact?.links && api('r/activities', { method: 'POST', body: { kind, summary: `${move.title}${kind === 'whatsapp' ? `: ${message}` : ''}`.slice(0, 900), ...Object.fromEntries(Object.entries(move.contact.links).filter(([, v]) => v)) } }).catch(() => {});
 
   return (
-    <li className={`move k-${move.kind}${gone ? ` gone-${gone}` : ''}`}>
+    <li className={`move k-${move.kind}${first ? ' first' : ''}${gone ? ` gone-${gone}` : ''}`}>
       <span className="swipe-hint done" style={{ opacity: Math.max(0, drag) / 110 }}>{t('Done')}</span>
       <span className="swipe-hint later" style={{ opacity: Math.max(0, -drag) / 110 }}>{t('Later')}</span>
       <div className="move-face" style={drag ? { transform: `translateX(${drag}px) rotate(${drag / 40}deg)`, transition: 'none' } : undefined}
         onPointerDown={down} onPointerMove={moveTo} onPointerUp={up} onPointerCancel={up}>
-        <span className="move-mark" aria-hidden="true" />
+        <span className="move-mark" aria-hidden="true">{first ? <Knight size={26} ink="currentColor" eye="transparent" /> : <I n={KIND_ICON[move.kind] || 'check'} />}</span>
         <div className="move-body">
           <Link to={move.to}>{title}</Link>
           <p>{why}</p>
-          {message && <p className="move-msg" lang={lang === 'hi' ? 'hi' : 'en'} title={t('Message preview')}>“{message}”</p>}
+          {message && <p className="move-msg" lang={msgLang} title={t('Message preview')}>“{message}”</p>}
         </div>
-        {move.amount > 0 && <strong className="move-amount">{inr(move.amount)}</strong>}
+        {move.amount > 0 && <strong className="move-amount">{cash(move.amount)}</strong>}
         <div className="move-actions">
           {phone && message && org.connected?.whatsapp && <button className="mv wa" onClick={() => api('connectors/whatsapp/send', { method: 'POST', body: { to: phone, text: message, ...move.contact.links } }).then(() => { toast(t('Sent on WhatsApp')); act('done'); }).catch((e) => toast(e.message, true))}><I n="wa" /> {t('Send')}</button>}
           {phone && message && !org.connected?.whatsapp && <a className="mv wa" href={`https://wa.me/${phone}?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer" onClick={() => log('whatsapp')}><I n="wa" /> {t('WhatsApp')}</a>}
@@ -74,7 +76,7 @@ function MoveCard({ move, lang, t, onAct }) {
 
 const Confetti = () => (
   <div className="confetti" aria-hidden="true">
-    {Array.from({ length: 36 }, (_, i) => <i key={i} style={{ left: `${(i * 29) % 100}%`, animationDelay: `${(i % 9) * 0.07}s`, background: ['#1b2140', '#c8102e', '#0e5e4a', '#f2c230'][i % 4] }} />)}
+    {Array.from({ length: 36 }, (_, i) => <i key={i} style={{ left: `${(i * 29) % 100}%`, animationDelay: `${(i % 9) * 0.07}s`, background: ['#000', '#f2ea54', '#0b7a43', '#d9d9d9'][i % 4] }} />)}
   </div>
 );
 
@@ -82,7 +84,9 @@ export default function Today() {
   const { user, org, toast } = useAdmin();
   const { data, loading, error, reload } = useLoad('moves');
   const [filter, setFilter] = useState('all');
-  const { lang, t, setLang } = useLang();
+  const { lang, t } = useLang();
+  // The message goes to a customer, so its language is chosen apart from the screen's.
+  const [msgLang, setMsgLang] = useState(() => { try { const v = localStorage.getItem(MSG_KEY); if (MESSAGE_LANGUAGES[v]) return v; } catch { /* private mode */ } return lang; });
   const [hidden, setHidden] = useState([]);
   const [completed, setCompleted] = useState([]);
   const [last, setLast] = useState(null);
@@ -92,7 +96,6 @@ export default function Today() {
   const shown = items.filter((m) => filter === 'all' || m.kind === filter);
   const done = (data?.doneToday || 0) + completed.filter((k) => hidden.includes(k)).length;
   const stake = items.filter((m) => m.kind === 'money').reduce((s, m) => s + m.amount, 0);
-  const pickLang = (v) => setLang(v);
 
   async function act(move, action) {
     setHidden((h) => [...h, move.key]);
@@ -113,10 +116,10 @@ export default function Today() {
     <div className="today">
       <section className="today-hero">
         <div>
-          <p className="today-greet"><span className="today-mark" aria-hidden="true"><Knight size={18} ink="#ecebd2" eye="#14301f" /></span>{t(greeting())}, {user.name.split(' ')[0]}</p>
-          <h1>{!data ? t('Finding your next moves…') : !items.length ? t('All clear. Beautiful.') : stake > 0 ? <><em>{inr(stake)}</em> {t('is waiting to be collected')}</> : <><em>{items.length}</em> {t(items.length > 1 ? 'moves to make today' : 'move to make today')}</>}</h1>
+          <p className="today-greet">{t(greeting())}, {user.name.split(' ')[0]}</p>
+          <h1>{!data ? t('Finding your next moves…') : !items.length ? t('All clear. Beautiful.') : stake > 0 ? <><em>{cash(stake)}</em> {t('is waiting to be collected')}</> : <><em>{items.length}</em> {t(items.length > 1 ? 'moves to make today' : 'move to make today')}</>}</h1>
           <div className="hero-chips">
-            {data?.collectedWeek !== null && data && <span>{inr(data.collectedWeek)} {t('collected this week')}</span>}
+            {data?.collectedWeek !== null && data && <span>{cash(data.collectedWeek)} {t('collected this week')}</span>}
             <Link to="/app/numbers">{t('See all numbers')}</Link>
           </div>
         </div>
@@ -131,13 +134,12 @@ export default function Today() {
               return n || k === 'all' ? <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{t(text)} <i>{n}</i></button> : null;
             })}
           </div>
-          <div className="filters" role="group" aria-label="Language for this screen and messages" title={t('Language')}>
-            <button aria-pressed={lang === 'en'} onClick={() => pickLang('en')} lang="en">EN</button>
-            <button aria-pressed={lang === 'hi'} onClick={() => pickLang('hi')} lang="hi">हिं</button>
-          </div>
+          <label className="msg-lang">{t('Messages in')}
+            <select value={msgLang} onChange={(e) => { setMsgLang(e.target.value); try { localStorage.setItem(MSG_KEY, e.target.value); } catch { /* private mode */ } }}>{Object.entries(MESSAGE_LANGUAGES).map(([k, l]) => <option key={k} value={k} lang={k}>{l.name}</option>)}</select>
+          </label>
         </div>
-        <ul className="moves">{shown.map((m) => <MoveCard key={m.key} move={m} lang={lang} t={t} onAct={act} />)}</ul>
-        {last && <button className="undo" onClick={undo}>{t('Undo')} “{(lang === 'hi' && last.hi?.title) || last.title}”</button>}
+        <ul className="moves">{shown.map((m, i) => <MoveCard key={m.key} move={m} first={i === 0 && filter === 'all'} lang={lang} msgLang={msgLang} t={t} onAct={act} />)}</ul>
+        {last && <button className="undo" onClick={undo}>{t('Undo')} “{(lang === 'hi' && last.hi?.title) || sentence(last.title)}”</button>}
         {data && !items.length && (
           <section className="clear">
             <p>{t('Nothing is waiting. Add something and it will show up here when it needs you.')}</p>
@@ -147,7 +149,7 @@ export default function Today() {
             </div>
           </section>
         )}
-        {items.length > 0 && <p className="swipe-tip">{lang === 'hi' ? t('swipe-tip', { org: org.name }) : <>On a phone, swipe right when done, left for later. “{org.name}” is signed in the messages; you press send.</>}</p>}
+        {items.length > 0 && <p className="swipe-tip">On a phone, swipe right when done, left for later. Messages are signed “{org.name}”, and nothing is sent until you press send.</p>}
       </State>
       {party && <Confetti />}
     </div>

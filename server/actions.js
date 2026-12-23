@@ -3,13 +3,14 @@ import { validate, can, MANAGERS, coerceRow } from '../shared/schema.js';
 import { INDUSTRIES } from '../shared/industries.js';
 import { APPS, FOLIOS, appsFor, stockOn } from '../shared/specialist.js';
 import { entitlement, READ_ONLY_MESSAGE } from '../shared/pricing.js';
-import { todayIST, round2, discountAmount } from '../shared/money.js';
+import { todayLocal, round2, roundMoney, discountAmount } from '../shared/money.js';
+import { addDays, chargesTax, region, sampleText } from '../shared/region.js';
 import { json, fail, readJson, uid, now } from './util.js';
 import { store, loadPricing, audit } from './store.js';
 import { OPS } from './ops.js';
 import { NAMES as SAMPLE_NAMES, ITEMS as SAMPLE_ITEMS } from '../shared/sandbox.js';
 
-const MODES = ['cash', 'upi', 'card', 'bank-transfer', 'credit'];
+const MODES = ['cash', 'upi', 'card', 'bank-transfer', 'mobile-money', 'credit'];
 const num = (v, name, { min = 0, max = 1e9 } = {}) => {
   const n = Number(v);
   if (!Number.isFinite(n) || n < min || n > max) fail(400, `${name} is not valid`);
@@ -38,7 +39,7 @@ async function planStock(api, user, lines) {
   for (const l of lines) if (l.productId) need.set(l.productId, (need.get(l.productId) || 0) + l.qty);
   if (!need.size) return async () => [];
   const batches = api.schema.batches ? await api.list('batches') : [];
-  const today = todayIST();
+  const today = todayLocal();
   const plan = [];
   for (const [id, qty] of need) {
     const product = await api.get('products', id);
@@ -89,7 +90,7 @@ async function cleanLines(api, input) {
 
 async function payment(api, user, sale, mode, extra = {}) {
   if (!sale.total) return;
-  await api.create('payments', { amount: sale.total, date: todayIST(), saleId: sale.id, direction: 'received', mode, reference: sale.number, ...extra }, user);
+  await api.create('payments', { amount: sale.total, date: todayLocal(), saleId: sale.id, direction: 'received', mode, reference: sale.number, ...extra }, user);
 }
 
 /** Creates a bill. Prices include tax; tax is shown only for GST-registered businesses. */
@@ -101,16 +102,16 @@ async function makeBill(api, user, { lines, mode = 'cash', discount = 0, discoun
     customerName = customer.name;
   }
   if (mode === 'credit' && !customerId) fail(400, 'Choose a customer for a credit bill');
-  const gross = round2(lines.reduce((s, l) => s + l.qty * l.price, 0));
-  if (!['amount', 'percent'].includes(discountType)) fail(400, 'Discount must be in ₹ or %');
+  const gross = roundMoney(lines.reduce((s, l) => s + l.qty * l.price, 0));
+  if (!['amount', 'percent'].includes(discountType)) fail(400, 'A discount is an amount or a percentage');
   const off = discountAmount(gross, num(discount || 0, 'Discount', { max: discountType === 'percent' ? 100 : gross }), discountType);
-  const registered = !!JSON.parse(api.org.settings).company?.gstin;
-  const fallback = INDUSTRIES[api.org.industry].tax;
+  const registered = chargesTax(JSON.parse(api.org.settings).company);
+  const fallback = region().india ? INDUSTRIES[api.org.industry].tax : region().taxRate;
   const taxAmount = registered
-    ? round2(lines.reduce((s, l) => { const rate = Number(l.gstRate === '' || l.gstRate === undefined ? fallback : l.gstRate); return s + (l.qty * l.price * rate) / (100 + rate); }, 0) * (gross ? (gross - off) / gross : 0))
+    ? roundMoney(lines.reduce((s, l) => { const rate = Number(l.gstRate === '' || l.gstRate === undefined ? fallback : l.gstRate); return s + (l.qty * l.price * rate) / (100 + rate); }, 0) * (gross ? (gross - off) / gross : 0))
     : 0;
   const sale = await api.create('sales', {
-    date: todayIST(), customerId: customerId || '', customerName: text(customerName) || 'Walk-in', total: round2(gross - off), taxAmount, discount: off, ...(discountType === 'percent' && { discountPct: Number(discount) }), mode,
+    date: todayLocal(), customerId: customerId || '', customerName: text(customerName) || 'Walk-in', total: roundMoney(gross - off), taxAmount, discount: off, ...(discountType === 'percent' && { discountPct: Number(discount) }), mode,
     status: mode === 'credit' ? 'due' : 'paid', source: source || 'counter',
     // The rate used is kept on each line so GST returns can be prepared from bills later.
     lines: lines.map(({ gstRate, ...l }) => ({ ...l, ...(registered && { gstRate: Number(gstRate === '' || gstRate === undefined ? fallback : gstRate) }) })),
@@ -136,6 +137,20 @@ const HANDLERS = {
     const deduct = await planStock(api, user, lines);
     const sale = await makeBill(api, user, { ...body, lines, source: 'counter' });
     return api.update('sales', sale.id, { taken: await deduct() }, user);
+  }],
+
+  /** A doctor's consultation fee, taken at the desk from the patient queue. One bill per appointment. */
+  'visit-fee': [null, async ({ api, user, body }) => {
+    if (!api.schema.appointments?.fields.some((f) => f.name === 'fee')) fail(404, 'Not part of your edition');
+    const visit = await api.get('appointments', body.id);
+    if (!visit) fail(404, 'Appointment not found');
+    if (visit.billId) fail(409, 'The fee for this appointment is already billed');
+    if (visit.status === 'cancelled') fail(409, 'This appointment was cancelled');
+    const fee = num(body.fee, 'The fee', { min: 0.01 });
+    if (body.mode === 'credit') fail(400, 'Choose how it was paid');
+    const sale = await makeBill(api, user, { lines: [{ desc: `Consultation${visit.doctor ? `, ${visit.doctor}` : ''}`, qty: 1, price: fee }], mode: body.mode, customerId: visit.customerId, source: 'appointments' });
+    await api.update('appointments', visit.id, { fee, billId: sale.id }, user, 'bill');
+    return sale;
   }],
 
   'sale-collect': [null, async ({ api, user, body }) => {
@@ -165,7 +180,7 @@ const HANDLERS = {
     }
     // money already taken goes back out, so the day's totals stay true
     if (sale.status === 'paid') await payment(api, user, sale, sale.mode, { direction: 'refund' });
-    for (const type of ['fees', FOLIOS[api.org.industry]?.type]) {
+    for (const type of ['fees', 'appointments', FOLIOS[api.org.industry]?.type]) {
       if (!type || !api.schema[type]) continue;
       const source = (await api.list(type)).find((r) => r.billId === sale.id);
       if (source) await api.update(type, source.id, { billId: '', ...(type === 'fees' && { status: 'due' }) }, user);
@@ -188,7 +203,7 @@ const HANDLERS = {
       await api.update('products', product.id, { stock: round2((Number(product.stock) || 0) + row.qty), ...(row.cost && { cost: row.cost }) }, user, 'stock-in');
       if (api.schema.batches && (row.batchNo || row.expiry)) await api.create('batches', { batchNo: row.batchNo || '-', productId: row.productId, qty: row.qty, expiry: row.expiry }, user);
     }
-    return api.create('purchases', { date: todayIST(), vendorId: body.vendorId || '', total: round2(rows.reduce((s, r) => s + r.qty * r.cost, 0)), lines: rows }, user);
+    return api.create('purchases', { date: todayLocal(), vendorId: body.vendorId || '', total: round2(rows.reduce((s, r) => s + r.qty * r.cost, 0)), lines: rows }, user);
   }],
 
   'tab-add': ['kitchen', async ({ api, user, body }) => {
@@ -236,7 +251,7 @@ const HANDLERS = {
       // A seasonal rate for the room type applies when the booking has no rate of its own.
       const season = !Number(record.rate) && api.schema.seasons && (await api.list('seasons')).find((x) => x.from <= record[folio.from] && record[folio.from] <= x.to && (!x.roomKind || x.roomKind === room?.kind));
       const rate = Number(record.rate) || Number(season?.rate) || Number(room?.rate) || 0;
-      const count = days(record[folio.from], todayIST());
+      const count = days(record[folio.from], todayLocal());
       if (rate) lines.push({ desc: `${folio.unit === 'night' ? 'Room' : 'Bed'} charges, ${count} ${folio.unit}${count > 1 ? 's' : ''}`, qty: count, price: rate });
     }
     for (const c of record.charges || []) if (c.desc) lines.push({ desc: text(c.desc), qty: num(c.qty || 1, 'Quantity'), price: num(c.price || 0, 'Rate') });
@@ -246,10 +261,10 @@ const HANDLERS = {
     }
     if (body.dryRun) return { lines, total: round2(lines.reduce((s, l) => s + l.qty * l.price, 0)) };
     const sale = await makeBill(api, user, { ...body, lines, customerId: record.customerId, source: folio.type });
-    await api.update(folio.type, record.id, { ...folio.done, billId: sale.id, ...(folio.from === 'admitted' && { discharged: todayIST() }) }, user, 'bill');
+    await api.update(folio.type, record.id, { ...folio.done, billId: sale.id, ...(folio.from === 'admitted' && { discharged: todayLocal() }) }, user, 'bill');
     if (room) {
       if (folio.room[1] === 'beds') await api.update('beds', room.id, { status: 'cleaning' }, user);
-      else if (api.schema.housekeeping) await api.create('housekeeping', { room: room.name, status: 'dirty', date: todayIST() }, user);
+      else if (api.schema.housekeeping) await api.create('housekeeping', { room: room.name, status: 'dirty', date: todayLocal() }, user);
     }
     return sale;
   }],
@@ -328,8 +343,8 @@ export function complianceFor(month, services) {
 
 Object.assign(HANDLERS, {
   'compliance-generate': [null, async ({ api, user, body }) => {
-    if (!api.schema.deadlines) fail(404, 'Not part of your edition');
-    const month = String(body.month || '').match(/^\d{4}-\d{2}$/) ? body.month : todayIST().slice(0, 7);
+    if (!api.schema.deadlines || !region().india) fail(404, 'Not part of your edition');
+    const month = String(body.month || '').match(/^\d{4}-\d{2}$/) ? body.month : todayLocal().slice(0, 7);
     const have = new Set((await api.list('deadlines')).map((d) => `${d.customerId}|${d.title}|${d.due}`));
     let made = 0;
     for (const c of await api.list('customers')) {
@@ -353,7 +368,7 @@ Object.assign(HANDLERS, {
     if (!entries.length && !extras.length) fail(400, 'No unbilled billable hours or approved change requests');
     const items = entries.map((t) => ({ desc: `${t.work} (${t.date})`, hsn: '998311', qty: Number(t.hours) || 0, price: rate }));
     for (const r of extras) items.push({ desc: `Change request: ${r.title}`, hsn: '998311', qty: 1, price: Number(r.amount) || (Number(r.hours) || 0) * rate });
-    const inv = await api.create('invoices', { docType: 'invoice', customerId: order.customerId, orderId: order.id, date: todayIST(), dueDate: todayIST(new Date(Date.now() + 15 * 86400000)), status: 'issued', items, gstRate: 18, supplyType: 'intra', discountType: 'amount', discount: 0, notes: `Time billed for ${order.title}` }, user);
+    const inv = await api.create('invoices', { docType: 'invoice', customerId: order.customerId, orderId: order.id, date: todayLocal(), dueDate: addDays(todayLocal(), 15), status: 'issued', items, gstRate: chargesTax(JSON.parse(api.org.settings).company) ? region().taxRate : 0, supplyType: 'intra', discountType: 'amount', discount: 0, notes: `Time billed for ${order.title}` }, user);
     for (const t of entries) await api.update('timelog', t.id, { billed: true }, user, 'billed');
     for (const r of extras) await api.update('changerequests', r.id, { status: 'billed' }, user, 'billed');
     return inv;
@@ -374,28 +389,30 @@ Object.assign(HANDLERS, {
     }
     if (existing.length) fail(409, 'Sample records are already in your workspace');
     const names = SAMPLE_NAMES.slice(0, 6);
-    const items = SAMPLE_ITEMS[api.org.industry] || SAMPLE_ITEMS.general;
+    const items = (SAMPLE_ITEMS[api.org.industry] || SAMPLE_ITEMS.general).map(([n, ...rest]) => [sampleText(n), ...rest]);
     const stages = api.schema.leads.fields.find((f) => f.name === 'stage').options;
-    const day = (n) => todayIST(new Date(Date.now() + n * 86400000));
-    const phone = (i) => `98100 0000${i}`;
+    const day = (n) => addDays(todayLocal(), n);
+    const { india, dial } = region();
+    const phone = (i) => (india ? `98100 0000${i}` : `+${dial} 555 010 00${i}`);
+    const price = (v) => (india ? v : Number(sampleText(`₹${v}`).replace(/[^\d]/g, '')) || v);
     const made = [];
     const customers = [];
     for (let i = 0; i < 3; i += 1) {
-      const c = await api.create('customers', { name: names[i], phone: phone(i), city: ['Delhi', 'Pune', 'Jaipur'][i], notes: 'Sample record', sample: true }, user);
+      const c = await api.create('customers', { name: names[i], phone: phone(i), city: india ? ['Delhi', 'Pune', 'Jaipur'][i] : '', notes: 'Sample record', sample: true }, user);
       customers.push(c); made.push(c);
     }
     for (let i = 0; i < 3; i += 1) {
       made.push(await api.create('leads', {
         name: names[3 + i], phone: phone(3 + i), stage: stages[Math.min(i, stages.length - 1)], priority: ['hot', 'warm', 'cold'][i], source: ['whatsapp', 'website', 'referral'][i],
-        interest: items[i % items.length][0], value: items[i % items.length][1], nextFollowUp: day(i), assignee: user.id, message: 'Sample record', sample: true,
+        interest: items[i % items.length][0], value: price(items[i % items.length][1]), nextFollowUp: day(i), assignee: user.id, message: 'Sample record', sample: true,
       }, user));
     }
     if (api.schema.products) {
-      for (const [i, [name, price]] of items.slice(0, 3).entries()) made.push(await api.create('products', { name, price, ...(i === 0 && { stock: 20, reorderLevel: 5 }), notes: 'Sample record', sample: true }, user));
+      for (const [i, [name, amount]] of items.slice(0, 3).entries()) made.push(await api.create('products', { name, price: price(amount), ...(i === 0 && { stock: 20, reorderLevel: 5 }), notes: 'Sample record', sample: true }, user));
     }
     made.push(await api.create('quotations', {
       title: `${items[0][0]} for ${customers[0].name}`, customerId: customers[0].id, status: 'draft', validUntil: day(14),
-      items: [{ desc: items[0][0], qty: 1, price: items[0][1] }, { desc: items[1][0], qty: 2, price: items[1][1] }], discountType: 'amount', discount: 0, gstRate: JSON.parse(api.org.settings).company?.gstin ? 18 : 0, supplyType: 'intra', terms: 'Sample record', sample: true,
+      items: [{ desc: items[0][0], qty: 1, price: price(items[0][1]) }, { desc: items[1][0], qty: 2, price: price(items[1][1]) }], discountType: 'amount', discount: 0, gstRate: chargesTax(JSON.parse(api.org.settings).company) ? region().taxRate : 0, supplyType: 'intra', terms: 'Sample record', sample: true,
     }, user));
     made.push(await api.create('tasks', { title: `Call ${customers[1].name} about the quotation`, due: day(1), status: 'open', assignee: user.id, priority: 'high', customerId: customers[1].id, notes: 'Sample record', sample: true }, user));
     return { added: made.length };
@@ -422,7 +439,7 @@ export async function importRecords(request, env, { user, org }, type) {
   const good = [];
   const errors = [];
   rows.forEach((row, i) => {
-    const { data, error } = validate(api.schema[type], coerceRow(api.schema[type], row));
+    const { data, error } = validate(api.schema[type], coerceRow(api.schema[type], row, { monthFirst: region().code === 'US', locale: region().locale }));
     if (error) errors.push(`Row ${i + 2}: ${error}`); else good.push(data);
   });
   const { records, readOnly } = entitlement(org, await loadPricing(env.db));

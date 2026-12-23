@@ -100,21 +100,27 @@ The FAQ and search descriptions quote default prices from `shared/pricing.js`. I
 3. Set `DATABASE_URL`, `SETUP_TOKEN` (long and random) and `SITE_URL` (your https address).
 4. Deploy, then open `/setup`.
 
-This path has not been deployed yet. The local run and tests use the same API code against an embedded Postgres. Vercel's Hobby plan is for non-commercial use, so a paid product belongs on Pro.
+The local run and tests use the same API code against an embedded Postgres. Vercel's Hobby plan is for non-commercial use, so a paid product belongs on Pro.
+
+## Countries and languages
+
+- A business picks its country at sign-up (165 supported in `shared/region.js`). Currency, tax name and usual rate, tax-ID label, phone code, dates and number formats follow. The country is locked once bills, invoices or payments exist.
+- Indian features (GSTR-1, Tally, UPI, IndiaMART, HSN, e-way bill, 80G, FCRA) appear only for businesses in India. Everyone else gets a tax report by rate and their own payment link as a scan-to-pay code.
+- Screens: English, Hindi, Spanish, Arabic (right to left). Customer messages: those plus French, German and Portuguese. Text is written in English in the code; `scripts/i18n-babel.mjs` wraps it at build time and `tests/languages.test.js` fails if a line has no translation. Have a native speaker read Spanish and Arabic before spending on ads there.
+- The website itself is in English.
 
 ## Not built yet
 
 Do not sell these as features.
 
-- Payment gateway: UPI codes are shown, but nothing confirms payment automatically
-- Automatic email, SMS or WhatsApp sending; password reset by email; email verification
-- Two-step sign-in, single sign-on, public API
+- Payment gateway: scan-to-pay codes are shown, but nothing confirms the customer's payment automatically
+- International card subscriptions: outside India a plan request arrives as a task and you send a payment link
+- Government e-invoicing (India IRP, Mexico CFDI, Brazil NF-e, Italy SdI, Saudi ZATCA and others) and tax filing
+- Single sign-on, public API, native phone apps
 - Lab, device or insurer integration; certified medical records
 - Offline billing (the counter needs internet), printed kitchen tickets, cash drawer control
-- Part returns and credit notes (a manager can cancel a whole bill)
-- Hotel channel-manager (OTA) sync; multi-level materials planning
-- Payroll, full accounting, GST return or e-invoice filing
-- Currencies other than rupees inside a customer's own books; non-Indian tax
+- Payroll, full accounting, multi-level materials planning
+- More than one currency inside one customer's books
 
 Lists load up to 5,000 records of each kind and are filtered in the browser. Add server-side paging before very large customers.
 
@@ -135,7 +141,7 @@ Both are optional. Without these keys the app keeps working: plans are paid by U
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | "Continue to pay" on Plan & billing creates a Razorpay payment link (UPI, card, netbanking) for the exact price |
 | `RAZORPAY_WEBHOOK_SECRET` | Point a Razorpay webhook for `payment_link.paid` at `https://YOUR-DOMAIN/api/hooks/razorpay`. A paid link activates the plan once, checks the amount, and raises your invoice |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Forgot-password emails, trial-ending emails and the owners' morning email of moves (Growth and Business). Verify your domain in Resend first |
-| `CRON_SECRET` | Lets Vercel Cron call `/api/cron/daily` at 08:00 IST (set in `vercel.json`) |
+| `CRON_SECRET` | Lets Vercel Cron call `/api/cron/hourly` every hour; each business is served at 8 in the morning in its own time zone (set in `vercel.json`) |
 | `SITE_URL` | Your live address, used in email links and the Razorpay return page |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Store uploads in Cloudflare R2 instead of Postgres. Older files keep working and move across each night (or from Platform console → Move 25 now). Optional `R2_ENDPOINT` overrides the account URL |
 

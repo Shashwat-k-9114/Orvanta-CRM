@@ -1,7 +1,7 @@
 // Room calendars shared with booking sites (Airbnb, Booking.com, MakeMyTrip, Agoda, Goibibo) over iCal,
 // the format every channel manager and OTA extranet accepts. Each room publishes its busy dates;
 // each room can also import the sites' calendars so their bookings block the room here.
-import { todayIST } from '../shared/money.js';
+import { todayLocal } from '../shared/money.js';
 import { fail } from './util.js';
 import { store } from './store.js';
 
@@ -17,7 +17,7 @@ export async function icalFeed(env, key, roomId) {
   if (!api.schema.rooms || !api.schema.stays) fail(404, 'Not found');
   const room = await api.get('rooms', String(roomId).replace(/\.ics$/, ''));
   if (!room) fail(404, 'Not found');
-  const today = todayIST();
+  const today = todayLocal();
   const stays = (await api.list('stays')).filter((s) => (s.roomId === room.id || (!s.roomId && String(s.room).trim() === String(room.name).trim()))
     && !['cancelled', 'checked-out'].includes(s.status) && s.checkOut > today && s.checkIn && s.checkOut);
   const stamp = `${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`;
@@ -47,7 +47,7 @@ const siteName = (url) => {
 export async function icalImport(env, db, org) {
   const api = store(db, org);
   if (!api.schema.rooms || !api.schema.stays) return 0;
-  const today = todayIST();
+  const today = todayLocal();
   const stays = await api.list('stays');
   const known = new Set(stays.map((s) => s.extRef).filter(Boolean));
   let added = 0;

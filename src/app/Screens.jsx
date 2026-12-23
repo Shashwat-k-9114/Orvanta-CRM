@@ -1,14 +1,16 @@
 // Dashboard, team, settings, plan & billing, and our own platform console.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ROLES, MANAGERS } from '../../shared/schema.js';
 import { INDUSTRIES } from '../../shared/industries.js';
 import { quotePrice, money, FEATURE_LABELS } from '../../shared/pricing.js';
 import { gstState, GST_STATES } from '../../shared/taxids.js';
-import { api, useAdmin, useLoad, inr, day, label, download, RESOURCES } from './lib';
+import { api, useAdmin, useLoad, cash, day, label, download, RESOURCES, showDate, showTime, region } from './lib';
+import { __t, lower, sentence, useLang, LANGUAGES } from '../i18n/index.js';
+import { COUNTRIES, countryList, regionOf } from '../../shared/region.js';
 import qrcode from 'qrcode-generator';
 import { State, Badge, Sheet, ContactActions, TaxIdInput } from './ui';
-import UpiQr from '../UpiQr';
+import PayQr from '../PayQr';
 
 const Panel = ({ title, items, empty, children }) => (
   <section className="card">
@@ -19,14 +21,14 @@ const Panel = ({ title, items, empty, children }) => (
 
 function Bars({ rows }) {
   const max = Math.max(1, ...rows.flatMap((r) => [r.booked, r.collected]));
-  const month = (m) => new Date(`${m}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short' });
+  const month = (m) => showDate(`${m}-01`, { month: 'short' });
   return (
     <section className="card">
       <h2>Last six months</h2>
       <div className="legend"><span className="k booked">Booked</span><span className="k collected">Collected</span></div>
       <div className="bars">
         {rows.map((r) => (
-          <div key={r.month} className="bar-col" title={`${month(r.month)}: booked ${inr(r.booked)}, collected ${inr(r.collected)}`}>
+          <div key={r.month} className="bar-col" title={`${month(r.month)}: booked ${cash(r.booked)}, collected ${cash(r.collected)}`}>
             <div className="bar-pair">
               <i className="booked" style={{ height: `${(r.booked / max) * 100}%` }} />
               <i className="collected" style={{ height: `${(Math.max(0, r.collected) / max) * 100}%` }} />
@@ -52,15 +54,15 @@ export function Dashboard() {
         {d && (
           <>
             <div className="stats">
-              <Link to="/app/r/leads"><small>New {RESOURCES.leads.label.toLowerCase()}</small><b>{d.counts.newLeads}</b></Link>
-              <Link to="/app/r/leads?view=list"><small>Open {RESOURCES.leads.label.toLowerCase()}</small><b>{d.counts.openLeads}</b></Link>
-              <Link to="/app/r/orders"><small>Open {RESOURCES.orders.label.toLowerCase()}</small><b>{d.counts.openOrders}</b></Link>
-              <Link to="/app/r/tickets"><small>Open {RESOURCES.tickets.label.toLowerCase()}</small><b>{d.counts.openTickets}</b></Link>
+              <Link to="/app/r/leads"><small>New {lower(RESOURCES.leads.label)}</small><b>{d.counts.newLeads}</b></Link>
+              <Link to="/app/r/leads?view=list"><small>Open {lower(RESOURCES.leads.label)}</small><b>{d.counts.openLeads}</b></Link>
+              <Link to="/app/r/orders"><small>Open {lower(RESOURCES.orders.label)}</small><b>{d.counts.openOrders}</b></Link>
+              <Link to="/app/r/tickets"><small>Open {lower(RESOURCES.tickets.label)}</small><b>{d.counts.openTickets}</b></Link>
               {d.money && <>
-                <div><small>Collected this month</small><b>{inr(d.money.collectedThisMonth)}</b></div>
-                <div><small>Owed to you</small><b>{inr(d.money.receivable)}</b></div>
-                <div><small>You owe</small><b>{inr(d.money.payable)}</b></div>
-                <div><small>Pipeline value</small><b>{inr(d.money.pipeline)}</b></div>
+                <div><small>Collected this month</small><b>{cash(d.money.collectedThisMonth)}</b></div>
+                <div><small>Owed to you</small><b>{cash(d.money.receivable)}</b></div>
+                <div><small>You owe</small><b>{cash(d.money.payable)}</b></div>
+                <div><small>Pipeline value</small><b>{cash(d.money.pipeline)}</b></div>
               </>}
             </div>
             <div className="cols">
@@ -75,7 +77,7 @@ export function Dashboard() {
                   {(t) => <li key={t.id}><Link to={`/app/r/tasks/${t.id}`}>{t.title}</Link><span>{day(t.due)}</span></li>}
                 </Panel>
                 {d.money && <Panel title="Payments to collect" items={d.dues} empty="Nothing outstanding.">
-                  {(o) => <li key={o.id}><Link to={`/app/r/orders/${o.id}`}>{o.number} · {o.title}</Link><span><b>{inr(o.balance)}</b></span></li>}
+                  {(o) => <li key={o.id}><Link to={`/app/r/orders/${o.id}`}>{o.number} · {o.title}</Link><span><b>{cash(o.balance)}</b></span></li>}
                 </Panel>}
               </div>
               <div>
@@ -88,8 +90,8 @@ export function Dashboard() {
                 </Panel>}
                 <section className="card">
                   <h2>Your enquiry form</h2>
-                  <p className="muted">Share this link or put it on your website. Submissions arrive as {RESOURCES.leads.label.toLowerCase()}.</p>
-                  <div className="share"><input readOnly aria-label="Enquiry form link" value={form} onFocus={(e) => e.target.select()} />
+                  <p className="muted">Share this link or put it on your website. Submissions arrive as {lower(RESOURCES.leads.label)}.</p>
+                  <div className="share"><input autoComplete="off" readOnly aria-label="Enquiry form link" value={form} onFocus={(e) => e.target.select()} />
                     <button className="b" onClick={() => navigator.clipboard.writeText(form).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy'}</button></div>
                 </section>
               </div>
@@ -136,8 +138,8 @@ export function Team() {
       {edit && (
         <Sheet title={edit.id ? `Edit ${edit.name}` : 'Add person'} onClose={() => setEdit(null)}>
           <form onSubmit={save}>
-            <label>Name<input required value={edit.name} onChange={set('name')} /></label>
-            {!edit.id && <label>Email<input type="email" required value={edit.email} onChange={set('email')} /></label>}
+            <label>Name<input autoComplete="off" required value={edit.name} onChange={set('name')} /></label>
+            {!edit.id && <label>Email<input autoComplete="off" type="email" required value={edit.email} onChange={set('email')} /></label>}
             <label>Role<select value={edit.role} onChange={set('role')}>{ROLES.map((r) => <option key={r} value={r}>{label(r)}</option>)}</select></label>
             <label>{edit.id ? 'New password (leave blank to keep)' : 'Temporary password (10+ characters)'}<input type="password" autoComplete="new-password" minLength={10} required={!edit.id} value={edit.password} onChange={set('password')} /></label>
             {edit.id && <label className="inline"><input type="checkbox" checked={!!edit.active} onChange={set('active')} /> Account active</label>}
@@ -149,7 +151,70 @@ export function Team() {
   );
 }
 
-const COMPANY = [['legalName', 'Legal name'], ['gstin', 'GSTIN'], ['pan', 'PAN'], ['state', 'State (for GST)'], ['address', 'Address'], ['phone', 'Phone'], ['email', 'Email'], ['upiId', 'UPI ID'], ['bankDetails', 'Bank details']];
+/** Country, time zone and tax details. What is asked for follows the country. */
+function BusinessDetails({ send }) {
+  const { org } = useAdmin();
+  const { lang } = useLang();
+  const [place, setPlace] = useState(org.region);
+  const [company, setCompany] = useState(org.company);
+  const here = regionOf({ region: { country: place.country }, company });
+  const set = (k) => (e) => setCompany({ ...company, [k]: e?.target ? e.target.value : e });
+  const zones = useMemo(() => { try { return Intl.supportedValuesOf('timeZone'); } catch { return [place.timezone]; } }, [place.timezone]);
+  const input = (k, text, props = {}) => <label>{__t(text)}<input value={company[k] ?? ''} autoComplete="off" onChange={set(k)} {...props} /></label>;
+  const save = (e) => { e.preventDefault(); send('org', { region: place, company }, 'Saved'); };
+  const changed = place.country !== org.region.country;
+  return (
+    <form className="card" onSubmit={save}>
+      <h2>Business details</h2>
+      <p className="muted">Printed on quotations, invoices and bills.</p>
+      <label>Country<select value={place.country} disabled={org.regionLocked} onChange={(e) => setPlace({ country: e.target.value, timezone: COUNTRIES[e.target.value].timezone })}>{countryList(lang).map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select>
+        <small className="muted">{org.regionLocked ? 'Fixed, because bills or payments already exist in this currency.' : `Amounts are in ${here.currency}. This is fixed once you record your first bill or payment.`}</small></label>
+      <label>Time zone<select value={place.timezone} onChange={(e) => setPlace({ ...place, timezone: e.target.value })}>{(zones.includes(place.timezone) ? zones : [place.timezone, ...zones]).map((z) => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}</select></label>
+      {input('legalName', 'Legal name')}
+      {here.india ? (
+        <>
+          <label>GSTIN<TaxIdInput kind="gstin" value={company.gstin || ''} onChange={set('gstin')} /></label>
+          <p className="muted">GST is charged on quotations, invoices and bills only once your GSTIN is saved here.</p>
+          <label>PAN<TaxIdInput kind="pan" value={company.pan || ''} onChange={set('pan')} /></label>
+          <label>State (for GST)<select value={gstState(company.gstin) || company.state || ''} disabled={!!gstState(company.gstin)} onChange={set('state')}><option value="">Choose state</option>{Object.entries(GST_STATES).sort((x, y) => x[1].localeCompare(y[1])).map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select></label>
+        </>
+      ) : (
+        <>
+          <label>{here.taxId}<input value={changed ? '' : company.gstin || ''} autoComplete="off" maxLength="40" onChange={set('gstin')} /></label>
+          <label>Your usual {here.tax} rate (%)<input autoComplete="off" type="number" min="0" max="60" step="any" value={company.taxRate ?? ''} placeholder={here.rate === null ? '' : String(here.rate)} onChange={set('taxRate')} />
+            <small className="muted">{here.rate === null ? 'This varies by place. Enter the rate you must charge, or leave it blank to charge none.' : `The usual rate is ${here.rate}%. Please confirm yours with an accountant. Tax is added once either box is filled.`}</small></label>
+        </>
+      )}
+      {input('address', 'Address')}
+      {input('phone', 'Phone', { type: 'tel' })}
+      {input('email', 'Email', { type: 'email' })}
+      {here.india ? input('upiId', 'UPI ID') : <label>Payment page link<input autoComplete="off" type="url" value={company.payLink ?? ''} placeholder="https://" onChange={set('payLink')} /><small className="muted">Your Stripe, PayPal or other payment link. It becomes a scan-to-pay code on bills and invoices.</small></label>}
+      {input('bankDetails', 'Bank details')}
+      <button className="b primary">Save</button>
+    </form>
+  );
+}
+
+/** The owner can close the business's account; it is erased after 30 days unless they change their mind. */
+function CloseAccount() {
+  const { org, toast, refresh } = useAdmin();
+  const [password, setPassword] = useState('');
+  const act = async (body, done) => { try { await api('org/delete', { method: 'POST', body }); toast(done); setPassword(''); refresh(); } catch (e) { toast(e.message, true); } };
+  return (
+    <section className="card">
+      <h2>Close this account</h2>
+      {org.deleteOn ? (
+        <><p>Everything in this workspace will be erased on <b>{day(org.deleteOn)}</b>.</p><button className="b primary" onClick={() => act({ cancel: true }, 'Your account stays open')}>Keep my account</button></>
+      ) : (
+        <form onSubmit={(e) => { e.preventDefault(); if (window.confirm('Erase this workspace in 30 days? Download a backup first. You can change your mind until then.')) act({ password }, 'Your account will close in 30 days'); }}>
+          <p className="muted">All records, files and staff accounts are erased 30 days after you ask. Download a <Link to="/app/x/import">backup</Link> first.</p>
+          <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+          <button className="b ghost danger">Close account</button>
+        </form>
+      )}
+    </section>
+  );
+}
 
 /** WhatsApp Business and IndiaMART, each switched on with the business's own keys. */
 function Connections() {
@@ -177,14 +242,14 @@ function Connections() {
       <form onSubmit={(e) => { e.preventDefault(); save({ whatsapp: wa }, 'WhatsApp settings saved'); }}>
         <h3>WhatsApp Business {data.whatsapp.connected ? <Badge v="connected" /> : null}</h3>
         <p className="muted">Send messages from your own WhatsApp Business number instead of opening WhatsApp each time, and send appointment reminders automatically the day before. You need a Meta WhatsApp Business account and an approved message template with one variable, {'{{1}}'}, for the whole message.</p>
-        <label>Phone number ID<input inputMode="numeric" disabled={!owner} value={wa.phoneNumberId} onChange={(e) => setWa({ ...wa, phoneNumberId: e.target.value })} /></label>
+        <label>Phone number ID<input autoComplete="off" inputMode="numeric" disabled={!owner} value={wa.phoneNumberId} onChange={(e) => setWa({ ...wa, phoneNumberId: e.target.value })} /></label>
         <label>Permanent access token<input type="password" autoComplete="off" disabled={!owner} placeholder={data.whatsapp.token || ''} value={wa.token?.startsWith('••') ? '' : wa.token || ''} onChange={(e) => setWa({ ...wa, token: e.target.value })} /></label>
-        <label>Template name<input disabled={!owner} placeholder="e.g. orvanta_message" value={wa.template} onChange={(e) => setWa({ ...wa, template: e.target.value })} /></label>
-        <label>Template language<select disabled={!owner} value={wa.language} onChange={(e) => setWa({ ...wa, language: e.target.value })}><option value="en">English</option><option value="en_US">English (US)</option><option value="hi">Hindi</option></select></label>
+        <label>Template name<input autoComplete="off" disabled={!owner} placeholder="e.g. orvanta_message" value={wa.template} onChange={(e) => setWa({ ...wa, template: e.target.value })} /></label>
+        <label>Template language<select disabled={!owner} value={wa.language} onChange={(e) => setWa({ ...wa, language: e.target.value })}>{[['en', 'English'], ['en_US', 'English (US)'], ['en_GB', 'English (UK)'], ['hi', 'हिन्दी'], ['es', 'Español'], ['fr', 'Français'], ['de', 'Deutsch'], ['pt_BR', 'Português (Brasil)'], ['pt_PT', 'Português (Portugal)'], ['ar', 'العربية']].map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
         <label className="check"><input type="checkbox" disabled={!owner} checked={wa.autoRemind} onChange={(e) => setWa({ ...wa, autoRemind: e.target.checked })} /> Send reminders for tomorrow's appointments and bookings every morning</label>
         {owner && <div className="row-actions"><button className="b primary" disabled={busy}>Save</button>{data.whatsapp.connected && <button type="button" className="b ghost danger" disabled={busy} onClick={() => save({ whatsapp: { disconnect: true } }, 'WhatsApp disconnected')}>Disconnect</button>}</div>}
       </form>
-      <form onSubmit={(e) => { e.preventDefault(); save({ indiamart: { key: im } }, 'IndiaMART connected'); }}>
+      {region().india && <form onSubmit={(e) => { e.preventDefault(); save({ indiamart: { key: im } }, 'IndiaMART connected'); }}>
         <h3>IndiaMART leads {data.indiamart.connected ? <Badge v="connected" /> : null}</h3>
         <p className="muted">Every IndiaMART enquiry arrives as a hot lead, checked each morning. Generate a Pull API key in IndiaMART Lead Manager → Import/Export Leads → Pull API (paid IndiaMART plans). The key expires if unused for 7 days.</p>
         {owner && <label>Pull API key<input type="password" autoComplete="off" placeholder={data.indiamart.key || ''} value={im} onChange={(e) => setIm(e.target.value)} /></label>}
@@ -193,7 +258,7 @@ function Connections() {
           {data.indiamart.connected && <button type="button" className="b" disabled={busy} onClick={pull}>Fetch last 7 days now</button>}
           {owner && data.indiamart.connected && <button type="button" className="b ghost danger" disabled={busy} onClick={() => save({ indiamart: { disconnect: true } }, 'IndiaMART disconnected')}>Disconnect</button>}
         </div>
-      </form>
+      </form>}
     </section>
   );
 }
@@ -253,7 +318,7 @@ function TwoFactor() {
 
 export function Settings({ onSignOut }) {
   const { user, org, entitlement, toast, refresh } = useAdmin();
-  const [company, setCompany] = useState(org.company);
+  const { lang, setLang } = useLang();
   const [brand, setBrand] = useState(org.brand);
   const [pass, setPass] = useState({ current: '', next: '' });
   const send = async (path, body, done) => {
@@ -264,15 +329,13 @@ export function Settings({ onSignOut }) {
     <>
       <div className="page-head"><h1>Settings</h1></div>
       <div className="cols">
-        {user.role === 'owner' && (
-          <form className="card" onSubmit={submit(() => send('org', { company }, 'Saved'))}>
-            <h2>Business details</h2>
-            <p className="muted">Printed on quotations and invoices. GST is charged on quotations, invoices and bills only once your GSTIN is saved here.</p>
-            {COMPANY.map(([k, l]) => <label key={k}>{l}{k === 'state' ? <select value={gstState(company.gstin) || company.state || ''} disabled={!!gstState(company.gstin)} onChange={(e) => setCompany({ ...company, state: e.target.value })}><option value="">Choose state</option>{Object.entries(GST_STATES).sort((a, b) => a[1].localeCompare(b[1])).map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select> : k === 'gstin' || k === 'pan' ? <TaxIdInput kind={k} value={company[k] || ''} onChange={(v) => setCompany({ ...company, [k]: v })} /> : <input value={company[k] || ''} onChange={(e) => setCompany({ ...company, [k]: e.target.value })} />}</label>)}
-            <button className="b primary">Save</button>
-          </form>
-        )}
+        {user.role === 'owner' && <BusinessDetails key={org.region.country} send={send} />}
         <div>
+          <section className="card">
+            <h2>Language</h2>
+            <p className="muted">For you on this device. Each person can choose their own.</p>
+            <div className="langs">{Object.entries(LANGUAGES).map(([k, l]) => <button key={k} type="button" lang={k} aria-pressed={lang === k} onClick={() => setLang(k)}>{l.name}</button>)}</div>
+          </section>
           {user.role === 'owner' && (
             <section className="card">
               <h2>Sections</h2>
@@ -287,8 +350,8 @@ export function Settings({ onSignOut }) {
               <h2>White label</h2>
               {entitlement.features.includes('branding') ? (
                 <>
-                  <label>Logo link (https)<input value={brand.logo || ''} onChange={(e) => setBrand({ ...brand, logo: e.target.value })} /></label>
-                  <label>Accent colour<input type="color" value={brand.color || '#5b4bdb'} onChange={(e) => setBrand({ ...brand, color: e.target.value })} /></label>
+                  <label>Logo link (https)<input autoComplete="off" value={brand.logo || ''} onChange={(e) => setBrand({ ...brand, logo: e.target.value })} /></label>
+                  <label>Accent colour<input autoComplete="off" type="color" value={brand.color || '#5b4bdb'} onChange={(e) => setBrand({ ...brand, color: e.target.value })} /></label>
                   <button className="b primary">Save</button>
                 </>
               ) : <p className="muted">Your own logo and colour are part of the Business plan. <Link to="/app/billing">See plans</Link></p>}
@@ -310,7 +373,8 @@ export function Settings({ onSignOut }) {
             <label>New password (10+ characters)<input type="password" autoComplete="new-password" minLength={10} required value={pass.next} onChange={(e) => setPass({ ...pass, next: e.target.value })} /></label>
             <button className="b primary">Change password</button>
           </form>
-          <button className="b ghost danger" onClick={onSignOut}>Sign out</button>
+          <button className="b" onClick={onSignOut}>Sign out</button>
+          {user.role === 'owner' && !org.isPlatform && <CloseAccount />}
         </div>
       </div>
     </>
@@ -321,54 +385,56 @@ export function Billing() {
   const { user, org, pricing, payTo, entitlement, storageUsedMb, toast, refresh } = useAdmin();
   const [utr, setUtr] = useState('');
   const [choice, setChoice] = useState({ plan: org.planRequest?.plan || (pricing.plans[entitlement.plan] ? entitlement.plan : 'growth'), seats: org.planRequest?.seats || Math.max(1, entitlement.seats || 1), extraStorageGb: org.planRequest?.extraStorageGb || 0, cycle: 'annual', coupon: '' });
+  const currency = region().india ? 'inr' : 'usd';
+  const price = (v) => money(v, currency);
   const gst = { registered: !!payTo.gstin, sellerState: payTo.state, buyerState: gstState(org.company.gstin) || org.company.state || '' };
-  const q = quotePrice(pricing, { ...choice, gst });
+  const q = quotePrice(pricing, { ...choice, currency, gst });
   const plan = pricing.plans[choice.plan];
   const set = (k) => (e) => setChoice({ ...choice, [k]: e.target.value });
   const per = choice.cycle === 'annual' ? 'year' : 'month';
   const gb = (mb) => (mb >= 1024 ? `${Math.round((mb / 1024) * 10) / 10} GB` : `${mb} MB`);
   async function request(e) {
     e.preventDefault();
-    try { await api('org/plan', { method: 'POST', body: { ...choice, utr } }); toast(payTo.razorpay ? 'Your payment link is ready above.' : 'Request sent. We will be in touch to activate it.'); refresh(); } catch (err) { toast(err.message, true); }
+    try { await api('org/plan', { method: 'POST', body: { ...choice, utr } }); toast(payTo.razorpay && region().india ? 'Your payment link is ready above.' : 'Request sent. We will be in touch to activate it.'); refresh(); } catch (err) { toast(err.message, true); }
   }
   return (
     <>
       <div className="page-head"><h1>Plan & billing</h1></div>
       <div className="stats">
-        <div><small>Current plan</small><b>{entitlement.planName}</b></div>
-        <div><small>Status</small><b>{label(entitlement.state)}</b></div>
+        <div><small>Current plan</small><b>{sentence(entitlement.planName)}</b></div>
+        <div><small>Status</small><b>{__t(label(entitlement.state))}</b></div>
         <div><small>Users</small><b>{entitlement.seats}</b></div>
         <div><small>Storage used</small><b>{storageUsedMb ?? 0} MB of {gb(entitlement.storageMb)}</b></div>
         {org.paidUntil && <div><small>Paid until</small><b>{day(org.paidUntil)}</b></div>}
         {entitlement.state === 'trial' && <div><small>Trial ends</small><b>{day(org.trialEnds)}</b></div>}
       </div>
-      {org.planRequest?.pay?.url && <p className="card notice"><a className="b primary" href={org.planRequest.pay.url} target="_blank" rel="noopener noreferrer">Pay {money(org.planRequest.amount)} securely by UPI, card or netbanking</a> Your plan starts as soon as the payment goes through.</p>}
+      {org.planRequest?.pay?.url && <p className="card notice"><a className="b primary" href={org.planRequest.pay.url} target="_blank" rel="noopener noreferrer">Pay {money(org.planRequest.amount, org.planRequest.currency)} securely by UPI, card or netbanking</a> Your plan starts as soon as the payment goes through.</p>}
       {org.planRequest && <p className="card notice">Requested: {label(org.planRequest.plan)} for {org.planRequest.seats} users{org.planRequest.extraStorageGb ? ` + ${org.planRequest.extraStorageGb} GB` : ''}, billed {org.planRequest.cycle}. {org.planRequest.utr ? ' We are checking your payment.' : ' Pay below or wait for us to contact you.'}</p>}
       {user.role === 'owner' && !org.isPlatform && (
         <form className="card narrow" onSubmit={request}>
           <h2>{entitlement.state === 'active' ? 'Change plan' : 'Choose a plan'}</h2>
-          <label>Plan<select value={choice.plan} onChange={set('plan')}>{Object.entries(pricing.plans).map(([k, p]) => <option key={k} value={k}>{p.name}: {money(p.inr)} per user per month, {p.storageGbPerUser} GB per user</option>)}</select></label>
-          <label>Users<input type="number" min="1" max={plan.maxUsers} value={choice.seats} onChange={set('seats')} /></label>
-          <label>Extra storage (GB){' '}<small className="muted">{q.includedGb} GB included; {money(q.storageRate)} per extra GB per month</small><input type="number" min="0" value={choice.extraStorageGb} onChange={set('extraStorageGb')} /></label>
+          <label>Plan<select value={choice.plan} onChange={set('plan')}>{Object.entries(pricing.plans).map(([k, p]) => <option key={k} value={k}>{p.name}: {price(p[currency])} per user per month, {p.storageGbPerUser} GB per user</option>)}</select></label>
+          <label>Users<input autoComplete="off" type="number" min="1" max={plan.maxUsers} value={choice.seats} onChange={set('seats')} /></label>
+          <label>Extra storage (GB){' '}<small className="muted">{q.includedGb} GB included; {price(q.storageRate)} per extra GB per month</small><input autoComplete="off" type="number" min="0" value={choice.extraStorageGb} onChange={set('extraStorageGb')} /></label>
           <label>Billing<select value={choice.cycle} onChange={set('cycle')}><option value="annual">Annual (best price)</option><option value="monthly">Monthly ({Math.round((pricing.monthlyUplift - 1) * 100)}% more)</option></select></label>
-          <label>Coupon code<input value={choice.coupon} onChange={set('coupon')} /></label>
+          <label>Coupon code<input autoComplete="off" value={choice.coupon} onChange={set('coupon')} /></label>
           <dl className="quote">
-            <div><dt>{q.users} user{q.users > 1 ? 's' : ''} × {money(q.perUserMonth)} × {q.months} month{q.months > 1 ? 's' : ''}{q.volumePct ? ` (${q.volumePct}% volume discount)` : ''}{q.couponPct ? ` (${q.couponPct}% coupon)` : ''}</dt><dd>{money(q.seatsAmount)}</dd></div>
-            {q.extraGb > 0 && <div><dt>Extra storage, {q.extraGb} GB</dt><dd>{money(q.storage)}</dd></div>}
-            <div><dt>Subtotal</dt><dd>{money(q.subtotal)}</dd></div>
-            {q.tax > 0 && (q.igst ? <div><dt>IGST {q.rate}%</dt><dd>{money(q.igst)}</dd></div> : <><div><dt>CGST {q.rate / 2}%</dt><dd>{money(q.cgst)}</dd></div><div><dt>SGST {q.rate / 2}%</dt><dd>{money(q.sgst)}</dd></div></>)}
-            <div className="grand"><dt>Total per {per}</dt><dd>{money(q.total)}</dd></div>
+            <div><dt>{q.users} user{q.users > 1 ? 's' : ''} × {price(q.perUserMonth)} × {q.months} month{q.months > 1 ? 's' : ''}{q.volumePct ? ` (${q.volumePct}% volume discount)` : ''}{q.couponPct ? ` (${q.couponPct}% coupon)` : ''}</dt><dd>{price(q.seatsAmount)}</dd></div>
+            {q.extraGb > 0 && <div><dt>Extra storage, {q.extraGb} GB</dt><dd>{price(q.storage)}</dd></div>}
+            <div><dt>Subtotal</dt><dd>{price(q.subtotal)}</dd></div>
+            {q.tax > 0 && (q.igst ? <div><dt>IGST {q.rate}%</dt><dd>{price(q.igst)}</dd></div> : <><div><dt>CGST {q.rate / 2}%</dt><dd>{price(q.cgst)}</dd></div><div><dt>SGST {q.rate / 2}%</dt><dd>{price(q.sgst)}</dd></div></>)}
+            <div className="grand"><dt>Total per {per}</dt><dd>{price(q.total)}</dd></div>
           </dl>
-          {!payTo.gstin && <p className="muted">No GST is charged while {payTo.name} is not GST registered.</p>}
-          {payTo.gstin && !org.company.gstin && <p className="muted">Add your GSTIN in Settings to claim input tax credit on this invoice.</p>}
-          <p className="muted">{plan.features.map((f) => FEATURE_LABELS[f]).join(' · ')}</p>
-          {payTo.razorpay ? <p className="muted">Pay by UPI, card or netbanking through Razorpay. Your plan switches on automatically.</p> : payTo.upiId ? (
+          {region().india && !payTo.gstin && <p className="muted">No GST is charged while {payTo.name} is not GST registered.</p>}
+          {region().india && payTo.gstin && !org.company.gstin && <p className="muted">Add your GSTIN in Settings to claim input tax credit on this invoice.</p>}
+          <p className="muted">{plan.features.filter((f) => region().india || f !== 'tally').map((f) => __t(!region().india && f === 'gst' ? 'Tax report for your accountant' : FEATURE_LABELS[f])).join(' · ')}</p>
+          {!region().india ? <p className="muted">Prices are in US dollars. Send the request and we will email you a secure card payment link. Your plan starts when it is paid.</p> : payTo.razorpay ? <p className="muted">Pay by UPI, card or netbanking through Razorpay. Your plan switches on automatically.</p> : payTo.upiId ? (
             <>
-              <UpiQr upiId={payTo.upiId} name={payTo.name} amount={Math.round(q.total)} note={`${org.name} ${choice.plan}`} />
-              <label>UPI reference number (UTR), after paying<input value={utr} onChange={(e) => setUtr(e.target.value)} inputMode="numeric" /></label>
+              <PayQr upiId={payTo.upiId} name={payTo.name} amount={Math.round(q.total)} note={`${org.name} ${choice.plan}`} />
+              <label>UPI reference number (UTR), after paying<input autoComplete="off" value={utr} onChange={(e) => setUtr(e.target.value)} inputMode="numeric" /></label>
             </>
           ) : payTo.bankDetails ? <p>Pay by bank transfer: {payTo.bankDetails}</p> : null}
-          <button className="b primary">{payTo.razorpay ? `Continue to pay ${money(q.total)}` : utr ? 'I have paid' : 'Request this plan'}</button>
+          <button className="b primary">{payTo.razorpay && region().india ? `Continue to pay ${price(q.total)}` : utr ? 'I have paid' : 'Request this plan'}</button>
         </form>
       )}
     </>
@@ -382,7 +448,7 @@ export function AuditLog() {
       <div className="page-head"><h1>Activity log</h1></div>
       <State loading={loading} error={error} onRetry={reload}>
         <ul className="mini card">
-          {data?.items.map((a) => <li key={a.id}><span><b>{a.user_name}</b> {a.action} {a.type} {a.summary && `· ${a.summary}`}</span><span>{new Date(a.at).toLocaleString('en-IN')}</span></li>)}
+          {data?.items.map((a) => <li key={a.id}><span><b>{a.user_name}</b> {a.action} {a.type} {a.summary && `· ${a.summary}`}</span><span>{showTime(a.at)}</span></li>)}
         </ul>
       </State>
     </>
@@ -409,14 +475,14 @@ function TenantSheet({ t, pricing, onClose, onSaved }) {
     <Sheet title={t.name} onClose={onClose}>
       <p className="muted">{t.owner?.name} · {t.owner?.email}</p>
       {t.owner && <ContactActions contact={t.owner} />}
-      {t.requested && <p className="card notice">Asked for {t.requested.plan} × {t.requested.seats}, {t.requested.cycle}{t.requested.coupon ? `, coupon ${t.requested.coupon}` : ''} · {money(t.requested.amount || 0)}{t.requested.utr ? ` · says paid, UTR ${t.requested.utr}. Check your bank first.` : ''}</p>}
+      {t.requested && <p className="card notice">Asked for {t.requested.plan} × {t.requested.seats}, {t.requested.cycle}{t.requested.coupon ? `, coupon ${t.requested.coupon}` : ''} · {money(t.requested.amount || 0, t.requested.currency)}{t.requested.utr ? ` · says paid, UTR ${t.requested.utr}. Check your bank first.` : ''}</p>}
       {temp ? <p className="card notice">Temporary password for {temp.email}: <b>{temp.temporary}</b>. Shown once. Ask them to change it.</p> : <button type="button" className="b ghost" onClick={reset}>Reset owner password</button>}
       <form onSubmit={save}>
         <label>Plan<select value={f.plan} onChange={set('plan')}>{Object.entries(pricing.plans).map(([k, p]) => <option key={k} value={k}>{p.name}</option>)}</select></label>
-        <label>Seats<input type="number" min="1" value={f.seats} onChange={set('seats')} /></label>
+        <label>Seats<input autoComplete="off" type="number" min="1" value={f.seats} onChange={set('seats')} /></label>
         <label>Billing<select value={f.cycle} onChange={set('cycle')}><option value="annual">Annual</option><option value="monthly">Monthly</option></select></label>
         <label>Currency<select value={f.currency} onChange={set('currency')}><option value="inr">INR</option><option value="usd">USD</option></select></label>
-        <label>Extra storage (GB, beyond {pricing.plans[f.plan]?.storageGbPerUser} GB per user)<input type="number" min="0" value={f.extraStorageGb} onChange={set('extraStorageGb')} /></label>
+        <label>Extra storage (GB, beyond {pricing.plans[f.plan]?.storageGbPerUser} GB per user)<input autoComplete="off" type="number" min="0" value={f.extraStorageGb} onChange={set('extraStorageGb')} /></label>
         <label>Trial ends<input type="date" value={f.trialEnds} onChange={set('trialEnds')} /></label>
         <label>Paid until (set this after you receive payment)<input type="date" value={f.paidUntil} onChange={set('paidUntil')} /></label>
         <label className="inline"><input type="checkbox" checked={f.suspended} onChange={set('suspended')} /> Suspended</label>
@@ -434,7 +500,7 @@ function PricingEditor() {
   const value = draft || data?.data;
   if (!value) return <State loading={loading} error={error} onRetry={reload} />;
   const edit = (fn) => { const next = structuredClone(value); fn(next); setDraft(next); };
-  const num = (get, setv, labelText) => <label>{labelText}<input type="number" step="any" min="0" value={get} onChange={(e) => edit((d) => setv(d, Number(e.target.value)))} /></label>;
+  const num = (get, setv, labelText) => <label>{labelText}<input autoComplete="off" type="number" step="any" min="0" value={get} onChange={(e) => edit((d) => setv(d, Number(e.target.value)))} /></label>;
   const coupons = Object.entries(value.coupons || {});
   async function save() {
     try { await api('platform/pricing', { method: 'PUT', body: { data: value } }); toast('Prices are live'); setDraft(null); reload(); } catch (e) { toast(e.message, true); }
@@ -472,7 +538,7 @@ function PricingEditor() {
         </div>
       ))}
       <form className="share" onSubmit={(e) => { e.preventDefault(); const code = e.target.code.value.trim().toUpperCase(); if (code) edit((d) => { d.coupons = { ...d.coupons, [code]: { pct: 10, until: '' } }; }); e.target.reset(); }}>
-        <input name="code" placeholder="New coupon code" aria-label="New coupon code" /><button className="b">Add coupon</button>
+        <input autoComplete="off" name="code" placeholder="New coupon code" aria-label="New coupon code" /><button className="b">Add coupon</button>
       </form>
       {user.role === 'owner' && <div className="save-bar"><button className="b primary" disabled={!draft} onClick={save}>Publish prices</button></div>}
     </section>

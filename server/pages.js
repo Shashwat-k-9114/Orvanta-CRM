@@ -4,7 +4,7 @@ import { BRAND } from '../shared/brand.js';
 import { pageModel, sitemapPaths } from '../shared/site.js';
 
 export const SECURITY = {
-  'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+  'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
   'strict-transport-security': 'max-age=31536000; includeSubDomains',
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
@@ -26,7 +26,7 @@ function render(template, model, site) {
     ...(model.noindex ? [] : [`<link rel="canonical" href="${esc(url)}">`]),
     `<meta property="og:type" content="website">`, `<meta property="og:site_name" content="${esc(BRAND.name)}">`,
     `<meta property="og:title" content="${esc(model.title)}">`, `<meta property="og:description" content="${esc(model.description)}">`,
-    `<meta property="og:url" content="${esc(url)}">`, `<meta property="og:locale" content="en_IN">`,
+    `<meta property="og:url" content="${esc(url)}">`, `<meta property="og:locale" content="en_US">`,
     `<meta property="og:image" content="${esc(`${site}/og/${model.image || 'home'}.png`)}">`, `<meta property="og:image:width" content="1200">`, `<meta property="og:image:height" content="630">`,
     `<meta property="og:image:alt" content="${esc(model.title)}">`, `<meta name="twitter:card" content="summary_large_image">`,
     ...(ld.length ? [`<script type="application/ld+json">${jsonSafe({ '@context': 'https://schema.org', '@graph': ld }).replaceAll(BRAND.siteUrl, site)}</script>`] : []),

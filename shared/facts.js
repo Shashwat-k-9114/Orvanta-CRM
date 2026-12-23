@@ -33,17 +33,17 @@ export function productFacts(slug) {
     ['Pipeline stages', `${stages.length}: ${stages.join(', ')}`],
     ['Ready-made sections', `${modulesOf(slug).length}, named in your trade’s words`],
     ['Specialist tools', p.apps.length ? `${p.apps.length}: ${p.apps.map((a) => APPS[a].label).join(', ')}` : 'Quotes, orders and dated follow-ups'],
-    ['Message languages', 'English and Hindi'],
+    ['Languages', 'Screens in English, Hindi, Spanish and Arabic; messages also in French, German and Portuguese'],
     ['Free trial', `${trialDays} days of Growth, no card`],
-    ['Price', `From ${money(plans.starter.inr)} per user per month, billed annually, plus GST`],
-    ['Storage', `${plans.starter.storageGbPerUser}–${plans.business.storageGbPerUser} GB per user included; more at ${money(DEFAULT_PRICING.storage.inr)} per GB per month`],
+    ['Price', `From ${money(plans.starter.usd, 'usd')} per user per month, billed annually (${money(plans.starter.inr)} plus GST in India)`],
+    ['Storage', `${plans.starter.storageGbPerUser}–${plans.business.storageGbPerUser} GB per user included; more at ${money(DEFAULT_PRICING.storage.usd, 'usd')} per GB per month`],
   ];
 }
 
 export const siteFacts = () => [
   ['Industry editions', String(INDUSTRY_LIST.length)],
   ['Free trial', `${DEFAULT_PRICING.trialDays} days, no card`],
-  ['Paid plans', `From ${money(DEFAULT_PRICING.plans.starter.inr)} per user per month, billed annually`],
-  ['Message languages', 'English and Hindi'],
-  ['Payments', 'UPI codes on bills, paid straight to your own UPI ID'],
+  ['Paid plans', `From ${money(DEFAULT_PRICING.plans.starter.usd, 'usd')} per user per month, billed annually (${money(DEFAULT_PRICING.plans.starter.inr)} plus GST in India)`],
+  ['Languages', 'Screens in English, Hindi, Spanish and Arabic; messages also in French, German and Portuguese'],
+  ['Payments', 'Scan-to-pay codes on bills, paid straight to you by UPI or your own payment link'],
 ];

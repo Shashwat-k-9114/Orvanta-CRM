@@ -3,6 +3,7 @@ import { buildSchema } from '../shared/schema.js';
 import { stockOn } from '../shared/specialist.js';
 import { DEFAULT_PRICING, entitlement, READ_ONLY_MESSAGE } from '../shared/pricing.js';
 import { computeTotals, fyLabel } from '../shared/money.js';
+import { regionOf } from '../shared/region.js';
 import { now, uid, fail } from './util.js';
 
 export async function loadPricing(db) {
@@ -25,7 +26,7 @@ export const audit = (db, orgId, user, action, type, id, summary) =>
 const minutes = (v) => { const [h, m] = String(v).split(':').map(Number); return h * 60 + m; };
 
 export function store(db, org) {
-  const schema = buildSchema(org.industry, { stock: stockOn(org.industry, org.settings) });
+  const schema = buildSchema(org.industry, { stock: stockOn(org.industry, org.settings), region: regionOf(org.settings) });
 
   const list = async (type) => (await db.all('SELECT * FROM records WHERE org_id = ? AND type = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 5000', org.id, type)).map(toRecord);
   const get = async (type, id) => {

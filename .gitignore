@@ -7,3 +7,4 @@ server/template.generated.js
 
 .vercel
 .env*
+brag-output*

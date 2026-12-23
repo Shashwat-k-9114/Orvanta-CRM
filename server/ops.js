@@ -1,6 +1,6 @@
 // Inventory, field sales and school operations. Registered into the same locked action runner.
 import { MANAGERS } from '../shared/schema.js';
-import { todayIST, round2 } from '../shared/money.js';
+import { todayLocal, round2 } from '../shared/money.js';
 import { fail } from './util.js';
 
 const text = (v, n = 200) => String(v ?? '').trim().slice(0, n);
@@ -37,9 +37,9 @@ export const OPS = {
       await api.update('products', l.productId, { stock: round2((Number(fresh.stock) || 0) + l.qty), ...(l.cost && { cost: l.cost }) }, user, 'stock-in');
     }
     const total = round2(lines.reduce((s, l) => s + l.qty * l.cost, 0));
-    await api.create('purchases', { date: todayIST(), vendorId: po.vendorId, total, lines: lines.map(({ product, ...l }) => l) }, user);
+    await api.create('purchases', { date: todayLocal(), vendorId: po.vendorId, total, lines: lines.map(({ product, ...l }) => l) }, user);
     // What we owe the supplier.
-    if (total) await api.create('expenses', { description: `Supplies against ${po.number}`, amount: total, paidAmount: body.paid ? total : 0, date: todayIST(), vendorId: po.vendorId, category: 'purchases' }, user);
+    if (total) await api.create('expenses', { description: `Supplies against ${po.number}`, amount: total, paidAmount: body.paid ? total : 0, date: todayLocal(), vendorId: po.vendorId, category: 'purchases' }, user);
     return api.update('purchaseorders', po.id, { status: 'received', total }, user, 'receive');
   }],
 
@@ -51,7 +51,7 @@ export const OPS = {
     for (const [vendorId, items] of byVendor) {
       if (!(await api.get('vendors', vendorId))) continue;
       // order up to twice the reorder level
-      await api.create('purchaseorders', { vendorId, date: todayIST(), status: 'draft', items: items.map((p) => ({ productId: p.id, qty: round2(p.reorderLevel * 2 - (Number(p.stock) || 0)), cost: p.cost || 0 })) }, user);
+      await api.create('purchaseorders', { vendorId, date: todayLocal(), status: 'draft', items: items.map((p) => ({ productId: p.id, qty: round2(p.reorderLevel * 2 - (Number(p.stock) || 0)), cost: p.cost || 0 })) }, user);
     }
     return { orders: byVendor.size, withoutSupplier: low.filter((p) => !p.vendorId).map((p) => p.name) };
   }],
@@ -62,7 +62,7 @@ export const OPS = {
     const counted = num(body.counted, 'Counted quantity');
     const reason = text(body.note);
     if (!reason) fail(400, 'Give a reason for the correction');
-    const record = await api.create('adjustments', { note: reason, productId: product.id, before: Number(product.stock) || 0, counted, date: todayIST() }, user);
+    const record = await api.create('adjustments', { note: reason, productId: product.id, before: Number(product.stock) || 0, counted, date: todayLocal() }, user);
     await api.update('products', product.id, { stock: counted }, user, 'stock-count');
     return record;
   }],
@@ -82,17 +82,17 @@ export const OPS = {
     const outcome = text(body.outcome, 80);
     if (!outcome) fail(400, 'Say what happened');
     const record = await api.create('checkins', {
-      person: user.name, userId: user.id, customerId: customer.id, date: todayIST(),
+      person: user.name, userId: user.id, customerId: customer.id, date: todayLocal(),
       time: new Date(Date.now() + 19800000).toISOString().slice(11, 16),
       outcome, orderValue, lat: coord(body.lat, 90), lng: coord(body.lng, 180), accuracy: body.accuracy ? Math.round(num(body.accuracy, 'Accuracy', 1e7)) : '', note: text(body.note, 2000),
     }, user);
     await api.update('customers', customer.id, { nextVisit: body.nextVisit || '' }, user);
-    if (orderValue) await api.create('orders', { title: `Field order: ${customer.name}`, customerId: customer.id, status: api.schema.orders.fields.find((f) => f.name === 'status').options[0], amount: orderValue, startDate: todayIST(), assignee: user.id }, user);
+    if (orderValue) await api.create('orders', { title: `Field order: ${customer.name}`, customerId: customer.id, status: api.schema.orders.fields.find((f) => f.name === 'status').options[0], amount: orderValue, startDate: todayLocal(), assignee: user.id }, user);
     return record;
   }],
 
   attendance: ['attendance', async ({ api, user, body }) => {
-    if (!isDate(body.date) || body.date > todayIST()) fail(400, 'Choose today or an earlier date');
+    if (!isDate(body.date) || body.date > todayLocal()) fail(400, 'Choose today or an earlier date');
     const marks = Object.entries(body.marks || {});
     if (!marks.length || marks.length > 300) fail(400, 'Mark between 1 and 300 students');
     const students = new Set((await api.list('customers')).map((c) => c.id));

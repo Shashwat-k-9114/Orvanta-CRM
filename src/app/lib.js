@@ -1,9 +1,32 @@
 import { createContext, useContext, useCallback, useEffect, useState } from 'react';
-import { todayIST, inr } from '../../shared/money.js';
-import { can as allows } from '../../shared/schema.js';
+import { todayLocal, cash } from '../../shared/money.js';
+import { dialDigits, region, regionOf, setRegionResolver } from '../../shared/region.js';
+import { __t, getLang } from '../i18n/index.js';
+import { buildSchema, can as allows } from '../../shared/schema.js';
+
+let here = regionOf({});
+/** Amounts and dates in the app follow the business, not the website visitor. */
+export const appRegion = () => setRegionResolver(() => here);
+appRegion();
+/** The signed-in business's country, currency and time zone, used by every amount and date on screen. */
+export const setRegion = (settings) => { here = regionOf(settings); };
 
 // Filled with this organisation's industry schema after sign-in.
 export const RESOURCES = {};
+
+/** Builds this edition's sections with every heading in the reader's language. */
+export function loadSchema(org) {
+  setRegion({ region: org.region, company: org.company });
+  for (const key of Object.keys(RESOURCES)) delete RESOURCES[key];
+  const source = buildSchema(org.industry, { stock: org.modules?.stock, region: region() });
+  for (const [key, def] of Object.entries(source)) {
+    RESOURCES[key] = {
+      ...def, label: __t(def.label), one: __t(def.one),
+      fields: def.fields.map((f) => ({ ...f, english: f.label, label: __t(f.label), ...(f.help && { help: __t(f.help) }), ...(f.columns && { columns: f.columns.map((c) => ({ ...c, label: __t(c.label) })) }) })),
+      ...(def.doc && { doc: { ...def.doc, title: __t(def.doc.title), footer: __t(def.doc.footer), ...(def.doc.sign && { sign: __t(def.doc.sign) }) } }),
+    };
+  }
+}
 export const can = (role, resource, action) => allows(RESOURCES, role, resource, action);
 
 export const AdminCtx = createContext(null);
@@ -44,18 +67,22 @@ export function useLoad(path) {
   return { ...state, reload };
 }
 
-export const label = (v) => String(v || '').replace(/-/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
-export const day = (v) => (v ? new Date(`${String(v).slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' }) : '');
-export const today = () => todayIST();
-export { inr };
+const ACRONYMS = { upi: 'UPI', gst: 'GST', tds: 'TDS', itr: 'ITR', roc: 'ROC', ota: 'OTA', 'pre-auth': 'Pre-auth', 'opd-booked': 'OPD booked', sms: 'SMS' };
+/** A stored choice such as "in-progress" as words, in the reader's language. */
+export const label = (v) => __t(ACRONYMS[v] || String(v || '').replace(/-/g, ' ').replace(/^\w/, (c) => c.toUpperCase()));
+/** Month and day names follow the reader's language; the order of day and month follows the country. */
+const dateLocale = () => { const area = region().country; return `${getLang()}-${area}${getLang() === 'ar' ? '-u-nu-latn' : ''}`; };
+export const showDate = (v, options) => new Date(`${String(v).slice(0, 10)}T00:00:00`).toLocaleDateString(dateLocale(), options);
+export const showTime = (v) => new Date(v).toLocaleString(dateLocale(), { dateStyle: 'medium', timeStyle: 'short', timeZone: region().timezone });
+export const day = (v) => (v ? showDate(v, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+export const today = () => todayLocal();
+export { cash };
 
 export const recordTitle = (type, r) => (r ? r[RESOURCES[type].title] || r.number || '(untitled)' : '');
 
-export function phoneDigits(phone) {
-  let d = String(phone || '').replace(/\D/g, '');
-  if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
-  return d.length === 10 ? `91${d}` : d;
-}
+/** Digits for wa.me and tel: links, with this country's code added to local numbers. */
+export const phoneDigits = (phone) => dialDigits(phone);
+export { region };
 
 export const fill = (text, vars) => String(text || '').replace(/\{(\w+)\}/g, (m, k) => (vars[k] ?? '').toString());
 
